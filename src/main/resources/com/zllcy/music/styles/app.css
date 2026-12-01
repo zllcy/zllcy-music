@@ -141,31 +141,51 @@
 }
 
 .window-controls {
-    -fx-padding: 0 4 0 0;
+    -fx-padding: 0;
+    -fx-spacing: 0;
 }
 
-.traffic-host {
+.window-caption {
     -fx-background-color: transparent;
+    -fx-background-insets: 0;
+    -fx-background-radius: 0;
+    -fx-border-color: transparent;
+    -fx-border-width: 0;
+    -fx-padding: 0;
+    -fx-cursor: hand;
 }
 
-.traffic-dot.close {
-    -fx-fill: #FF5F57;
+.window-caption:hover {
+    -fx-background-color: -fx-hover;
 }
 
-.traffic-dot.minimize {
-    -fx-fill: #FEBC2E;
+.window-caption:pressed {
+    -fx-background-color: -fx-pressed;
 }
 
-.traffic-dot.maximize {
-    -fx-fill: #28C840;
-}
-
-.traffic-glyph {
+.window-caption .window-caption-glyph {
     -fx-fill: transparent;
-    -fx-stroke: rgba(0, 0, 0, 0.82);
-    -fx-stroke-width: 1.45;
+    -fx-stroke: -fx-text-secondary;
+    -fx-stroke-width: 1.1;
     -fx-stroke-line-cap: round;
     -fx-stroke-line-join: round;
+}
+
+.window-caption:hover .window-caption-glyph {
+    -fx-stroke: -fx-text-primary;
+}
+
+.window-caption.close:hover {
+    -fx-background-color: #C42B1C;
+}
+
+.window-caption.close:pressed {
+    -fx-background-color: #B02A1C;
+}
+
+.window-caption.close:hover .window-caption-glyph,
+.window-caption.close:pressed .window-caption-glyph {
+    -fx-stroke: white;
 }
 
 .icon-button {
@@ -1178,12 +1198,12 @@
 
 .toast {
     -fx-background-color: -fx-elevated;
-    -fx-background-radius: 11;
+    -fx-background-radius: 9;
     -fx-border-color: -fx-border;
-    -fx-border-radius: 11;
+    -fx-border-radius: 9;
     -fx-border-width: 1;
-    -fx-padding: 9 13;
-    -fx-effect: dropshadow(gaussian, -fx-shadow-color, 22, 0.16, 0, 7);
+    -fx-padding: 7 12;
+    -fx-effect: dropshadow(gaussian, -fx-shadow-color, 16, 0.14, 0, 5);
 }
 
 .toast .toast-text {

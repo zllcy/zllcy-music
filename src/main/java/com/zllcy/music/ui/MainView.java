@@ -123,13 +123,13 @@ public final class MainView extends StackPane implements PlayerUiHost {
         titleBar = new HBox(13);
         titleBar.getStyleClass().add("title-bar");
         titleBar.setAlignment(Pos.CENTER_LEFT);
-        titleBar.setPadding(new Insets(0, 16, 0, 16));
+        titleBar.setPadding(new Insets(0, 0, 0, 16));
         titleBar.setMinHeight(52);
         titleBar.setPrefHeight(52);
         titleBar.setMaxHeight(52);
         windowChrome = new WindowChrome(stage, this, titleBar);
 
-        HBox trafficLights = windowChrome.createTrafficLights();
+        HBox windowControls = windowChrome.createWindowControls();
         Label appTitle = UiUtils.label("ZLLCY MUSIC", "app-title");
         Label appSubtitle = UiUtils.label("音乐资料库", "app-subtitle");
         VBox brandText = new VBox(0, appTitle, appSubtitle);
@@ -143,11 +143,11 @@ public final class MainView extends StackPane implements PlayerUiHost {
         settingsButton.setOnAction(event -> openSettings());
 
         titleBar.getChildren().addAll(
-                trafficLights,
                 brand,
                 UiUtils.spacer(),
                 themeToggle,
-                settingsButton);
+                settingsButton,
+                windowControls);
 
         sidebar = new Sidebar(activeView);
         sidebar.setOnOpenSettings(this::openSettings);

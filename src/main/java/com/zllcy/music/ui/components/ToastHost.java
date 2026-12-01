@@ -8,12 +8,16 @@ import javafx.animation.PauseTransition;
 import javafx.animation.TranslateTransition;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
+import javafx.scene.control.ContentDisplay;
 import javafx.scene.control.Label;
-import javafx.scene.layout.HBox;
+import javafx.scene.control.OverrunStyle;
+import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.util.Duration;
 
 public final class ToastHost extends StackPane {
+
+    private static final double MAX_TOAST_WIDTH = 420;
 
     public enum Type { INFO, SUCCESS, ERROR }
 
@@ -57,12 +61,15 @@ public final class ToastHost extends StackPane {
             default -> Icons.Glyph.NOTE;
         };
         Label text = UiUtils.label(message, "toast-text");
-        text.setWrapText(true);
-        text.setMaxWidth(460);
-        HBox content = new HBox(10, Icons.view(glyph, 16, "toast-icon"), text);
-        content.setAlignment(Pos.CENTER_LEFT);
+        text.setWrapText(false);
+        text.setTextOverrun(OverrunStyle.ELLIPSIS);
+        text.setMinWidth(0);
+        text.setMaxWidth(Double.MAX_VALUE);
+        text.setGraphic(Icons.view(glyph, 16, "toast-icon"));
+        text.setContentDisplay(ContentDisplay.LEFT);
+        text.setGraphicTextGap(10);
+        ToastBar content = new ToastBar(text);
         content.getStyleClass().addAll("toast", "toast-" + type.name().toLowerCase(java.util.Locale.ROOT));
-        content.setMaxWidth(560);
         content.setOpacity(0);
         content.setTranslateY(10);
 
@@ -94,5 +101,21 @@ public final class ToastHost extends StackPane {
         });
         activeFade = fadeOut;
         fadeOut.playFromStart();
+    }
+
+    /** 单行提示条：宽度随内容收缩，过长时截断，避免变成大号弹窗。 */
+    private static final class ToastBar extends StackPane {
+
+        ToastBar(Label text) {
+            super(text);
+            setAlignment(Pos.CENTER_LEFT);
+            setMaxWidth(Region.USE_PREF_SIZE);
+            setMaxHeight(Region.USE_PREF_SIZE);
+        }
+
+        @Override
+        protected double computePrefWidth(double height) {
+            return Math.min(super.computePrefWidth(height), MAX_TOAST_WIDTH);
+        }
     }
 }

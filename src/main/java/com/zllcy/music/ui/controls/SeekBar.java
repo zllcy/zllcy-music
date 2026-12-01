@@ -69,10 +69,13 @@ public final class SeekBar extends Region {
                 return;
             }
             setValueFromMouse(event.getX(), false);
+            // 先记录本次拖动的目标值：结束拖动会立刻触发外部刷新，
+            // 外部可能把 fraction 重置回当前播放进度，导致拖动结果丢失。
+            double target = fraction.get();
             dragging = false;
             scrubbing.set(false);
             getStyleClass().remove("scrubbing");
-            onSeek.accept(fraction.get());
+            onSeek.accept(target);
             event.consume();
         });
         setOnKeyPressed(event -> {

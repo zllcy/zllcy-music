@@ -1,29 +1,36 @@
 package com.zllcy.music.ui;
 
+import javafx.geometry.Pos;
 import javafx.geometry.Rectangle2D;
 import javafx.scene.Cursor;
 import javafx.scene.Node;
 import javafx.scene.Scene;
+import javafx.scene.control.Button;
 import javafx.scene.control.ButtonBase;
 import javafx.scene.control.Slider;
 import javafx.scene.control.TextInputControl;
 import javafx.scene.control.Toggle;
+import javafx.scene.control.Tooltip;
 import javafx.scene.input.MouseButton;
 import javafx.scene.input.MouseEvent;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.StackPane;
-import javafx.scene.shape.Circle;
 import javafx.scene.shape.SVGPath;
 import javafx.stage.Screen;
 import javafx.stage.Stage;
+import javafx.util.Duration;
 
 /**
- * 无边框、可调整大小的窗口外壳：macOS 风格红绿灯按钮、拖动移动、
+ * 无边框、可调整大小的窗口外壳：Windows 风格窗口按钮、拖动移动、
  * 双击最大化和透明窗口的边缘缩放。
  */
 public final class WindowChrome {
 
     private static final double RESIZE_MARGIN = 22;
+    private static final double CAPTION_WIDTH = 46;
+    private static final double CAPTION_HEIGHT = 52;
+    private static final String MAXIMIZE_PATH = "M1.5 1.5 H8.5 V8.5 H1.5 Z";
+    private static final String RESTORE_PATH = "M3.5 1.5 H8.5 V6.5 H6.5 M1.5 3.5 H6.5 V8.5 H1.5 Z";
     private static final int N = 1;
     private static final int S = 2;
     private static final int W = 4;
@@ -32,6 +39,9 @@ public final class WindowChrome {
     private final Stage stage;
     private final StackPane root;
     private final Node dragArea;
+
+    private Button maximizeButton;
+    private SVGPath maximizeGlyph;
 
     private double dragStartScreenX;
     private double dragStartScreenY;
@@ -66,15 +76,23 @@ public final class WindowChrome {
         });
     }
 
-    public HBox createTrafficLights() {
-        HBox lights = new HBox(8);
-        lights.getStyleClass().addAll("window-controls", "interactive");
-        lights.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
-        lights.getChildren().addAll(
-                createDot("close", "M3.3 3.3 L8.7 8.7 M8.7 3.3 L3.3 8.7", "关闭", this::close),
-                createDot("minimize", "M3.1 6 H8.9", "最小化", this::minimize),
-                createDot("maximize", "M3.1 6 H8.9 M6 3.1 V8.9", "最大化", this::toggleMaximize));
-        return lights;
+    public HBox createWindowControls() {
+        HBox controls = new HBox();
+        controls.getStyleClass().addAll("window-controls", "interactive");
+        controls.setAlignment(Pos.CENTER_RIGHT);
+        controls.setFillHeight(true);
+        controls.setMaxHeight(Double.MAX_VALUE);
+
+        Button minimizeButton = createCaptionButton(
+                "minimize", "M1 5.5 H9", "最小化", this::minimize);
+        maximizeGlyph = captionGlyph(MAXIMIZE_PATH, "maximize");
+        maximizeButton = createCaptionButton(
+                "maximize", maximizeGlyph, "最大化", this::toggleMaximize);
+        Button closeButton = createCaptionButton(
+                "close", "M1 1 L9 9 M9 1 L1 9", "关闭", this::close);
+
+        controls.getChildren().addAll(minimizeButton, maximizeButton, closeButton);
+        return controls;
     }
 
     public void close() {
@@ -108,39 +126,52 @@ public final class WindowChrome {
             stage.setWidth(restoreWidth);
             stage.setHeight(restoreHeight);
         }
+        updateMaximizeControl();
     }
 
-    private StackPane createDot(String type, String glyphPath, String tooltip, Runnable action) {
-        Circle circle = new Circle(6.2);
-        circle.getStyleClass().addAll("traffic-dot", type);
+    private void updateMaximizeControl() {
+        if (maximizeButton == null || maximizeGlyph == null) {
+            return;
+        }
+        String label = maximized ? "还原" : "最大化";
+        maximizeGlyph.setContent(maximized ? RESTORE_PATH : MAXIMIZE_PATH);
+        maximizeButton.setAccessibleText(label);
+        Tooltip tooltip = maximizeButton.getTooltip();
+        if (tooltip != null) {
+            tooltip.setText(label);
+        }
+    }
 
+    private Button createCaptionButton(String type, String glyphPath, String tooltip, Runnable action) {
+        SVGPath glyph = captionGlyph(glyphPath, type);
+        return createCaptionButton(type, glyph, tooltip, action);
+    }
+
+    private Button createCaptionButton(String type, Node glyph, String tooltip, Runnable action) {
+        Button button = new Button();
+        button.setGraphic(glyph);
+        button.getStyleClass().addAll("window-caption", type);
+        button.setFocusTraversable(false);
+        button.setMinSize(CAPTION_WIDTH, CAPTION_HEIGHT);
+        button.setPrefSize(CAPTION_WIDTH, CAPTION_HEIGHT);
+        button.setMaxSize(CAPTION_WIDTH, Double.MAX_VALUE);
+        button.setAccessibleText(tooltip);
+
+        Tooltip hint = new Tooltip(tooltip);
+        hint.setShowDelay(Duration.millis(420));
+        hint.setHideDelay(Duration.millis(120));
+        button.setTooltip(hint);
+
+        button.setOnAction(event -> action.run());
+        return button;
+    }
+
+    private static SVGPath captionGlyph(String path, String type) {
         SVGPath glyph = new SVGPath();
-        glyph.setContent(glyphPath);
-        glyph.getStyleClass().addAll("traffic-glyph", type);
+        glyph.setContent(path);
+        glyph.getStyleClass().addAll("window-caption-glyph", type);
         glyph.setMouseTransparent(true);
-        glyph.setOpacity(0.9);
-
-        StackPane host = new StackPane(circle, glyph);
-        host.getStyleClass().addAll("traffic-host", "interactive");
-        host.setMinSize(15, 15);
-        host.setPrefSize(15, 15);
-        host.setMaxSize(15, 15);
-        UiUtils.installTooltip(host, tooltip);
-
-        host.setOnMouseEntered(event -> glyph.setOpacity(1));
-        host.setOnMouseExited(event -> glyph.setOpacity(0.9));
-        host.setOnMousePressed(event -> {
-            if (event.getButton() == MouseButton.PRIMARY) {
-                event.consume();
-            }
-        });
-        host.setOnMouseClicked(event -> {
-            if (event.getButton() == MouseButton.PRIMARY) {
-                event.consume();
-                action.run();
-            }
-        });
-        return host;
+        return glyph;
     }
 
     private void installDragHandlers() {
