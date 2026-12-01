@@ -1,15 +1,49 @@
-# ZLLCY MUSIC
+<p align="center">
+  <img src="docs/images/logo.png" width="88" alt="ZLLCY MUSIC 应用图标">
+</p>
 
-一个使用 JavaFX 21 编写的本地音乐播放器。界面参考 Apple Music 的三栏布局，支持圆角无边框窗口、浅色/深色主题、本地音乐刮削、内嵌封面读取和同名 LRC 歌词同步滚动。
+<h1 align="center">ZLLCY MUSIC</h1>
+
+<p align="center">
+  使用 JavaFX 21 编写的本地音乐播放器<br>
+  本地曲库刮削 · LRC 歌词同步 · 浅色 / 深色主题
+</p>
+
+<p align="center">
+  <img alt="Java 21" src="https://img.shields.io/badge/Java-21-ED8B00?style=flat-square&logo=openjdk&logoColor=white">
+  <img alt="JavaFX 21.0.2" src="https://img.shields.io/badge/JavaFX-21.0.2-5A29E4?style=flat-square">
+  <img alt="Maven 3.6+" src="https://img.shields.io/badge/Maven-3.6%2B-C71A36?style=flat-square&logo=apachemaven&logoColor=white">
+  <img alt="Platform Windows" src="https://img.shields.io/badge/Platform-Windows-0078D4?style=flat-square&logo=windows&logoColor=white">
+</p>
+
+界面参考 Apple Music 的三栏布局，采用圆角无边框窗口；支持本地曲库扫描与元数据刮削、内嵌封面读取、同名 LRC 歌词同步，以及浅色 / 深色主题即时切换。
+
+## 界面预览
+
+<p align="center">
+  <img src="docs/images/main-dark.png" width="960" alt="ZLLCY MUSIC 深色主题主界面：歌曲列表、播放控制栏和同步滚动歌词">
+</p>
+
+<p align="center"><sub>深色主题 · 全部歌曲 · 歌词随播放进度自动滚动</sub></p>
+
+## 功能特性
+
+- **本地曲库刮削**：递归扫描音乐目录，读取标题、歌手、专辑、时长和内嵌封面；扫描结果缓存到本地，后续启动无需重复解析。
+- **LRC 歌词同步**：按「同目录 + 同名」自动配对歌词，支持一行多个时间戳、`[offset:]` 偏移和逐字时间标签；播放时自动滚动并高亮当前行。
+- **Apple 风格界面**：三栏布局、圆角无边框窗口，浅色 / 深色主题一键切换；主题、音量和随机 / 循环状态会自动保存。
+- **多格式播放**：MP3、M4A、M4B、AAC、WAV、AIFF 直接播放；FLAC 在后台解码为 WAV 缓存，支持 16/24-bit。
+- **Windows 便携包**：提供 jpackage 打包脚本，一条命令生成内置 Java 运行时的免安装 exe、ZIP 和可选安装包。
 
 ## 环境要求
 
 - JDK 21
 - Maven 3.6+
 
-## 启动
+## 快速开始
 
 ```bash
+git clone https://github.com/zllcy/zllcy-music.git
+cd zllcy-music
 mvn javafx:run
 ```
 
@@ -23,10 +57,10 @@ mvn javafx:run
 ## 使用
 
 1. 点击右上角设置按钮（或按 `Ctrl+,`），选择本地音乐文件夹，点击「重新扫描」。
-2. 双击歌曲开始播放；再次双击或按底部的播放/暂停按钮控制播放。
+2. 双击歌曲开始播放；再次双击或按底部的播放 / 暂停按钮控制播放。
 3. 左侧可切换「全部歌曲」「最近添加」「有歌词」，顶部搜索框支持按标题、歌手、专辑过滤。
 4. 右侧歌词会跟随播放进度自动滚动并高亮当前行；用鼠标滚轮手动浏览后，自动跟随会暂停 3.5 秒。
-5. 右上角的太阳/月亮开关可即时切换浅色/深色主题，也可以按 `Ctrl+,` 在设置中选择。主题、音量、随机/循环状态会自动保存。
+5. 右上角的太阳 / 月亮开关可即时切换浅色 / 深色主题，也可以按 `Ctrl+,` 在设置中选择。
 
 ### 快捷键
 
@@ -77,6 +111,39 @@ OGG、OPUS、WMA 会被扫描和展示，但当前仍无法播放，并会在列
 删除 `library-cache.json` 后重新扫描即可强制刷新元数据。FLAC 缓存会在超过
 约 2 GB 或 45 天未使用时自动清理。
 
+## 打包 Windows 可执行文件
+
+需要 JDK 21 和 Maven。脚本会自动查找 JDK 21（`JAVA_HOME` 指向旧版本也没关系，也可以用 `-JdkPath` 指定），并使用 JDK 自带的 `jpackage` 打包。
+
+双击 `package\package-windows.cmd`，或在项目根目录执行：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File package\package-windows.ps1
+```
+
+默认产物：
+
+- `dist\ZLLCY MUSIC\ZLLCY MUSIC.exe`：自带 Java 运行时的免安装版本，可整体复制到其他电脑运行；
+- `dist\ZLLCY-MUSIC-<版本>-windows-x64.zip`：上述目录的压缩包。
+
+生成 EXE 安装包（需要安装 [WiX Toolset v3](https://github.com/wixtoolset/wix3/releases)，并把它的 `bin` 目录加入 `PATH`）：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File package\package-windows.ps1 -Installer
+```
+
+安装包输出到 `dist\installer\`。其他参数：
+
+| 参数 | 作用 |
+| --- | --- |
+| `-Installer` | 额外生成 EXE 安装包 |
+| `-NoZip` | 不生成便携版压缩包 |
+| `-Console` | 生成带控制台的调试版本 |
+| `-JdkPath <目录>` | 指定 JDK 21 根目录 |
+| `-MavenPath <路径>` | 指定 `mvn.cmd` 的路径 |
+
+便携版和安装版都沿用用户数据目录 `~/.zllcy-music/`，打包和升级不会删除已有配置与缓存。
+
 ## 架构与后续扩展
 
 - `Track.location` 使用 URI 存储，不绑定本地路径；播放队列和 UI 只依赖 `Track` 模型。
@@ -96,6 +163,8 @@ OGG、OPUS、WMA 会被扫描和展示，但当前仍无法播放，并会在列
 ## 目录结构
 
 ```
+docs/images/  README 截图与应用图标
+package/      Windows 打包脚本
 src/main/java/com/zllcy/music/
   config/      配置与数据目录
   library/     扫描、标签读取、封面缓存
