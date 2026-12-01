@@ -20,11 +20,11 @@
 
 ## 界面预览
 
-<p align="center">
-  <img src="docs/images/main-dark.png" width="960" alt="ZLLCY MUSIC 深色主题主界面：歌曲列表、播放控制栏和同步滚动歌词">
-</p>
+| 深色主题 · 全部歌曲 | 浅色主题 · 设置面板 |
+| :---: | :---: |
+| <img src="docs/images/main-dark.png" width="400" alt="ZLLCY MUSIC 深色主题主界面，包含歌曲列表、播放控制栏和同步滚动歌词"> | <img src="docs/images/main-light.png" width="400" alt="ZLLCY MUSIC 浅色主题设置面板，可切换主题并查看资料库概览"> |
 
-<p align="center"><sub>深色主题 · 全部歌曲 · 歌词随播放进度自动滚动</sub></p>
+<p align="center"><sub>浅色 / 深色主题可即时切换，并自动记住选择</sub></p>
 
 ## 功能特性
 
