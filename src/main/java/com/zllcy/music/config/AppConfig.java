@@ -12,8 +12,7 @@ public class AppConfig {
     private String libraryDirectory = "";
     private String theme = "dark";
     private double volume = 0.75;
-    private boolean shuffle;
-    private String repeatMode = "OFF";
+    private String playbackMode = "SHUFFLE";
     private long lastScanAt;
 
     public String getLibraryDirectory() {
@@ -40,20 +39,14 @@ public class AppConfig {
         this.volume = Math.max(0, Math.min(1, volume));
     }
 
-    public boolean isShuffle() {
-        return shuffle;
+    public String getPlaybackMode() {
+        return playbackMode;
     }
 
-    public void setShuffle(boolean shuffle) {
-        this.shuffle = shuffle;
-    }
-
-    public String getRepeatMode() {
-        return repeatMode;
-    }
-
-    public void setRepeatMode(String repeatMode) {
-        this.repeatMode = repeatMode;
+    public void setPlaybackMode(String playbackMode) {
+        this.playbackMode = playbackMode == null || playbackMode.isBlank()
+                ? "SHUFFLE"
+                : playbackMode;
     }
 
     public long getLastScanAt() {

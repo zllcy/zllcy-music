@@ -37,8 +37,8 @@ public final class ConfigService {
             if (config.getTheme() == null || config.getTheme().isBlank()) {
                 config.setTheme("dark");
             }
-            if (config.getRepeatMode() == null || config.getRepeatMode().isBlank()) {
-                config.setRepeatMode("OFF");
+            if (config.getPlaybackMode() == null || config.getPlaybackMode().isBlank()) {
+                config.setPlaybackMode("SHUFFLE");
             }
             return config;
         } catch (IOException e) {

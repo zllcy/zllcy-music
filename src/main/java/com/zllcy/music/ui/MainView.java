@@ -7,7 +7,7 @@ import com.zllcy.music.library.ScanProgress;
 import com.zllcy.music.library.ScanResult;
 import com.zllcy.music.model.AppTheme;
 import com.zllcy.music.model.LibraryView;
-import com.zllcy.music.model.RepeatMode;
+import com.zllcy.music.model.PlaybackMode;
 import com.zllcy.music.model.Track;
 import com.zllcy.music.playback.PlaybackService;
 import com.zllcy.music.ui.components.LibraryPane;
@@ -106,7 +106,7 @@ public final class MainView extends StackPane implements PlayerUiHost {
         this.config = configService.load();
         this.latestScanAt = config.getLastScanAt();
         this.theme = new SimpleObjectProperty<>(AppTheme.fromConfig(config.getTheme()));
-        playback.setInitialState(config.getVolume(), config.isShuffle(), parseRepeatMode(config.getRepeatMode()));
+        playback.setInitialState(config.getVolume(), parsePlaybackMode(config.getPlaybackMode()));
 
         getStyleClass().addAll("window-root", themeClass(theme.get()));
 
@@ -192,13 +192,9 @@ public final class MainView extends StackPane implements PlayerUiHost {
             config.setVolume(newValue.doubleValue());
             scheduleConfigSave();
         });
-        playback.shuffleProperty().addListener((obs, oldValue, newValue) -> {
-            config.setShuffle(newValue);
-            scheduleConfigSave();
-        });
-        playback.repeatModeProperty().addListener((obs, oldValue, newValue) -> {
-            RepeatMode mode = newValue == null ? RepeatMode.OFF : newValue;
-            config.setRepeatMode(mode.name());
+        playback.playbackModeProperty().addListener((obs, oldValue, newValue) -> {
+            PlaybackMode mode = newValue == null ? PlaybackMode.SHUFFLE : newValue;
+            config.setPlaybackMode(mode.name());
             scheduleConfigSave();
         });
         tracks.addListener((ListChangeListener<Track>) change -> updateSummary());
@@ -624,9 +620,8 @@ public final class MainView extends StackPane implements PlayerUiHost {
     private void saveConfigNow() {
         config.setTheme(theme.get().cssClass());
         config.setVolume(playback.volumeProperty().get());
-        config.setShuffle(playback.shuffleProperty().get());
-        RepeatMode mode = playback.repeatModeProperty().get();
-        config.setRepeatMode((mode == null ? RepeatMode.OFF : mode).name());
+        PlaybackMode mode = playback.getPlaybackMode();
+        config.setPlaybackMode((mode == null ? PlaybackMode.SHUFFLE : mode).name());
         config.setLastScanAt(latestScanAt);
         configService.save(config);
     }
@@ -638,14 +633,14 @@ public final class MainView extends StackPane implements PlayerUiHost {
         surfaceClip.setArcHeight(arc);
     }
 
-    private static RepeatMode parseRepeatMode(String value) {
+    private static PlaybackMode parsePlaybackMode(String value) {
         if (value == null || value.isBlank()) {
-            return RepeatMode.OFF;
+            return PlaybackMode.SHUFFLE;
         }
         try {
-            return RepeatMode.valueOf(value.toUpperCase(Locale.ROOT));
+            return PlaybackMode.valueOf(value.toUpperCase(Locale.ROOT));
         } catch (IllegalArgumentException e) {
-            return RepeatMode.OFF;
+            return PlaybackMode.SHUFFLE;
         }
     }
 }

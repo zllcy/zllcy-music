@@ -1,6 +1,6 @@
 package com.zllcy.music.ui.components;
 
-import com.zllcy.music.model.RepeatMode;
+import com.zllcy.music.model.PlaybackMode;
 import com.zllcy.music.model.Track;
 import com.zllcy.music.playback.PlaybackService;
 import com.zllcy.music.ui.Icons;
@@ -28,11 +28,10 @@ public final class PlayerBar extends BorderPane {
     private final Label titleLabel = UiUtils.label("未在播放", "mini-title");
     private final Label artistLabel = UiUtils.label("选择一首歌曲开始", "mini-artist");
 
-    private final Button shuffleButton = transportButton(Icons.Glyph.SHUFFLE, 15, "随机播放");
+    private final Button modeButton = transportButton(Icons.Glyph.SHUFFLE, 15, "播放模式");
     private final Button previousButton = transportButton(Icons.Glyph.PREVIOUS, 16, "上一首");
     private final Button playButton = UiUtils.iconButton(Icons.Glyph.PLAY, 18, 38, "播放");
     private final Button nextButton = transportButton(Icons.Glyph.NEXT, 16, "下一首");
-    private final Button repeatButton = transportButton(Icons.Glyph.REPEAT, 15, "循环模式");
     private final Button muteButton = UiUtils.iconButton(Icons.Glyph.VOLUME, 16, 28, "静音");
 
     private final SeekBar seekBar = new SeekBar();
@@ -49,10 +48,10 @@ public final class PlayerBar extends BorderPane {
         setMinHeight(64);
 
         playButton.getStyleClass().add("play-button");
-        shuffleButton.getStyleClass().add("transport-button");
+        // 播放模式始终是三种模式之一，用高亮颜色表示该按钮当前生效。
+        modeButton.getStyleClass().addAll("transport-button", "active");
         previousButton.getStyleClass().add("transport-button");
         nextButton.getStyleClass().add("transport-button");
-        repeatButton.getStyleClass().add("transport-button");
 
         VBox center = buildTransport();
         setLeft(buildInfoBox());
@@ -60,18 +59,14 @@ public final class PlayerBar extends BorderPane {
         setRight(buildVolumeBox());
         BorderPane.setMargin(center, new Insets(0, 18, 0, 18));
 
-        shuffleButton.setOnAction(event -> {
-            playback.shuffleProperty().set(!playback.shuffleProperty().get());
-            updateShuffleState();
+        modeButton.setOnAction(event -> {
+            PlaybackMode mode = playback.getPlaybackMode();
+            playback.playbackModeProperty().set(
+                    mode == null ? PlaybackMode.SHUFFLE : mode.next());
         });
         previousButton.setOnAction(event -> playback.previous());
         playButton.setOnAction(event -> onPlayRequest.run());
         nextButton.setOnAction(event -> playback.next());
-        repeatButton.setOnAction(event -> {
-            RepeatMode next = playback.repeatModeProperty().get().next();
-            playback.repeatModeProperty().set(next);
-            updateRepeatState();
-        });
         muteButton.setOnAction(event -> playback.toggleMute());
 
         volumeSlider.getStyleClass().add("volume-slider");
@@ -106,8 +101,7 @@ public final class PlayerBar extends BorderPane {
         });
         playback.currentSecondsProperty().addListener((obs, oldValue, newValue) -> updateProgress());
         playback.durationSecondsProperty().addListener((obs, oldValue, newValue) -> updateProgress());
-        playback.shuffleProperty().addListener((obs, oldValue, newValue) -> updateShuffleState());
-        playback.repeatModeProperty().addListener((obs, oldValue, newValue) -> updateRepeatState());
+        playback.playbackModeProperty().addListener((obs, oldValue, newValue) -> updatePlaybackModeState());
         playback.mutedProperty().addListener((obs, oldValue, newValue) -> updateMuteState());
         seekBar.scrubbingProperty().addListener((obs, oldValue, newValue) -> {
             if (!newValue) {
@@ -117,8 +111,7 @@ public final class PlayerBar extends BorderPane {
 
         updateTrack(playback.getCurrentTrack());
         updatePlayState();
-        updateShuffleState();
-        updateRepeatState();
+        updatePlaybackModeState();
         updateMuteState();
         updateProgress();
     }
@@ -147,7 +140,7 @@ public final class PlayerBar extends BorderPane {
     }
 
     private VBox buildTransport() {
-        HBox controls = new HBox(8, shuffleButton, previousButton, playButton, nextButton, repeatButton);
+        HBox controls = new HBox(8, modeButton, previousButton, playButton, nextButton);
         controls.setAlignment(Pos.CENTER);
         HBox.setMargin(playButton, new Insets(0, 3, 0, 3));
 
@@ -203,21 +196,19 @@ public final class PlayerBar extends BorderPane {
         playButton.setAccessibleText(preparing ? "正在准备 FLAC 音频" : playing ? "暂停" : "播放");
     }
 
-    private void updateShuffleState() {
-        boolean active = playback.shuffleProperty().get();
-        toggleStyle(shuffleButton, "active", active);
-        UiUtils.installTooltip(shuffleButton, active ? "随机播放：已开启" : "随机播放：已关闭");
-    }
-
-    private void updateRepeatState() {
-        RepeatMode mode = playback.repeatModeProperty().get();
+    private void updatePlaybackModeState() {
+        PlaybackMode mode = playback.getPlaybackMode();
         if (mode == null) {
-            mode = RepeatMode.OFF;
+            mode = PlaybackMode.SHUFFLE;
         }
-        repeatButton.setGraphic(Icons.view(
-                mode == RepeatMode.ONE ? Icons.Glyph.REPEAT_ONE : Icons.Glyph.REPEAT, 15));
-        toggleStyle(repeatButton, "active", mode != RepeatMode.OFF);
-        UiUtils.installTooltip(repeatButton, "循环模式：" + mode.displayName());
+        Icons.Glyph glyph = switch (mode) {
+            case SHUFFLE -> Icons.Glyph.SHUFFLE;
+            case LOOP -> Icons.Glyph.REPEAT;
+            case SINGLE -> Icons.Glyph.REPEAT_ONE;
+        };
+        modeButton.setGraphic(Icons.view(glyph, 15));
+        modeButton.setAccessibleText("播放模式：" + mode.displayName());
+        UiUtils.installTooltip(modeButton, "播放模式：" + mode.displayName() + "（点击切换）");
     }
 
     private void updateMuteState() {

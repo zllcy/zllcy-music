@@ -1,6 +1,6 @@
 package com.zllcy.music.playback;
 
-import com.zllcy.music.model.RepeatMode;
+import com.zllcy.music.model.PlaybackMode;
 import com.zllcy.music.model.Track;
 import javafx.application.Platform;
 import javafx.beans.property.BooleanProperty;
@@ -30,7 +30,7 @@ import java.util.concurrent.Future;
 import java.util.function.BiConsumer;
 
 /**
- * JavaFX MediaPlayer 封装，提供简单的播放顺序模型（随机、循环、上一首）。
+ * JavaFX MediaPlayer 封装，提供简单的播放顺序模型（随机、列表循环、单曲循环、上一首）。
  * 所有方法都必须在 JavaFX 应用线程上调用。
  */
 public final class PlaybackService {
@@ -40,8 +40,7 @@ public final class PlaybackService {
     private final ReadOnlyBooleanWrapper preparing = new ReadOnlyBooleanWrapper(false);
     private final ReadOnlyDoubleWrapper currentSeconds = new ReadOnlyDoubleWrapper(0);
     private final ReadOnlyDoubleWrapper durationSeconds = new ReadOnlyDoubleWrapper(0);
-    private final BooleanProperty shuffle = new SimpleBooleanProperty(false);
-    private final ObjectProperty<RepeatMode> repeatMode = new SimpleObjectProperty<>(RepeatMode.OFF);
+    private final ObjectProperty<PlaybackMode> playbackMode = new SimpleObjectProperty<>(PlaybackMode.SHUFFLE);
     private final DoubleProperty volume = new SimpleDoubleProperty(0.75);
     private final BooleanProperty muted = new SimpleBooleanProperty(false);
 
@@ -63,7 +62,7 @@ public final class PlaybackService {
     public PlaybackService() {
         volume.addListener((obs, oldValue, newValue) -> applyVolume());
         muted.addListener((obs, oldValue, newValue) -> applyVolume());
-        shuffle.addListener((obs, oldValue, newValue) -> rebuildOrderPreservingCurrent());
+        playbackMode.addListener((obs, oldValue, newValue) -> rebuildOrderPreservingCurrent());
     }
 
     public ReadOnlyObjectProperty<Track> currentTrackProperty() {
@@ -107,12 +106,12 @@ public final class PlaybackService {
         return durationSeconds.get();
     }
 
-    public BooleanProperty shuffleProperty() {
-        return shuffle;
+    public ObjectProperty<PlaybackMode> playbackModeProperty() {
+        return playbackMode;
     }
 
-    public ObjectProperty<RepeatMode> repeatModeProperty() {
-        return repeatMode;
+    public PlaybackMode getPlaybackMode() {
+        return playbackMode.get();
     }
 
     public DoubleProperty volumeProperty() {
@@ -216,7 +215,7 @@ public final class PlaybackService {
         for (int step = 1; step <= playOrder.size(); step++) {
             int candidate = orderPosition - step;
             if (candidate < 0) {
-                if (repeatMode.get() != RepeatMode.ALL) {
+                if (playbackMode.get() == PlaybackMode.SINGLE) {
                     break;
                 }
                 candidate += playOrder.size();
@@ -235,11 +234,10 @@ public final class PlaybackService {
         muted.set(!muted.get());
     }
 
-    public void setInitialState(double volume, boolean shuffleEnabled, RepeatMode repeat) {
+    public void setInitialState(double volume, PlaybackMode mode) {
         muted.set(false);
         volumeProperty().set(Math.max(0, Math.min(1, volume)));
-        repeatMode.set(repeat == null ? RepeatMode.OFF : repeat);
-        shuffle.set(shuffleEnabled);
+        playbackMode.set(mode == null ? PlaybackMode.SHUFFLE : mode);
     }
 
     public void dispose() {
@@ -268,7 +266,7 @@ public final class PlaybackService {
         for (int i = 0; i < queue.size(); i++) {
             playOrder.add(i);
         }
-        if (shuffle.get() && queue.size() > 1) {
+        if (playbackMode.get() == PlaybackMode.SHUFFLE && queue.size() > 1) {
             playOrder.remove(Integer.valueOf(selectedIndex));
             Collections.shuffle(playOrder);
             playOrder.add(0, selectedIndex);
@@ -296,7 +294,7 @@ public final class PlaybackService {
             }
         }
         playOrder.clear();
-        if (shuffle.get() && queue.size() > 1) {
+        if (playbackMode.get() == PlaybackMode.SHUFFLE && queue.size() > 1) {
             Collections.shuffle(remaining);
             playOrder.add(currentIndex);
             playOrder.addAll(remaining);
@@ -460,7 +458,7 @@ public final class PlaybackService {
         if (player != mediaPlayer) {
             return;
         }
-        if (repeatMode.get() == RepeatMode.ONE) {
+        if (playbackMode.get() == PlaybackMode.SINGLE) {
             player.seek(Duration.ZERO);
             player.play();
             return;
@@ -478,7 +476,9 @@ public final class PlaybackService {
         for (int step = 1; step <= playOrder.size(); step++) {
             int candidate = orderPosition + step;
             if (candidate >= playOrder.size()) {
-                if (repeatMode.get() != RepeatMode.ALL) {
+                // 随机播放按打乱后的顺序循环，循环播放按原顺序循环；
+                // 单曲循环的自动重播在 onMediaEnded 中处理，手动下一首不越过队列末尾。
+                if (playbackMode.get() == PlaybackMode.SINGLE) {
                     break;
                 }
                 candidate %= playOrder.size();
