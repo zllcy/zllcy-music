@@ -55,6 +55,7 @@ public final class Sidebar extends VBox {
         nav.setPadding(new Insets(7, 0, 0, 0));
         nav.getChildren().addAll(
                 createNavItem(LibraryView.ALL, Icons.Glyph.NOTE),
+                createNavItem(LibraryView.FAVORITES, Icons.Glyph.HEART_FILLED),
                 createNavItem(LibraryView.RECENT, Icons.Glyph.CLOCK),
                 createNavItem(LibraryView.WITH_LYRICS, Icons.Glyph.LYRICS),
                 createNavItem(LibraryView.NO_LYRICS, Icons.Glyph.LYRICS_OFF));
@@ -110,8 +111,9 @@ public final class Sidebar extends VBox {
         onOpenSettings = handler == null ? () -> { } : handler;
     }
 
-    public void setCounts(int total, int withLyrics) {
+    public void setCounts(int total, int favorites, int withLyrics) {
         countLabels.get(LibraryView.ALL).setText(String.valueOf(total));
+        countLabels.get(LibraryView.FAVORITES).setText(String.valueOf(favorites));
         countLabels.get(LibraryView.WITH_LYRICS).setText(String.valueOf(withLyrics));
         countLabels.get(LibraryView.NO_LYRICS).setText(String.valueOf(Math.max(0, total - withLyrics)));
     }

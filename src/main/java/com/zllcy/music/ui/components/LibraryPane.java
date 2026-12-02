@@ -1,5 +1,6 @@
 package com.zllcy.music.ui.components;
 
+import com.zllcy.music.library.FavoritesService;
 import com.zllcy.music.library.ScanProgress;
 import com.zllcy.music.model.LibraryView;
 import com.zllcy.music.model.Track;
@@ -12,6 +13,7 @@ import javafx.beans.property.ObjectProperty;
 import javafx.beans.property.SimpleBooleanProperty;
 import javafx.collections.ListChangeListener;
 import javafx.collections.ObservableList;
+import javafx.collections.SetChangeListener;
 import javafx.collections.transformation.FilteredList;
 import javafx.collections.transformation.SortedList;
 import javafx.geometry.Insets;
@@ -49,6 +51,7 @@ public final class LibraryPane extends VBox {
 
     private final PlaybackService playback;
     private final PlayerUiHost host;
+    private final FavoritesService favorites;
     private final ObjectProperty<LibraryView> activeView;
     private final ObservableList<Track> allTracks;
     private final FilteredList<Track> filteredTracks;
@@ -77,11 +80,13 @@ public final class LibraryPane extends VBox {
     public LibraryPane(ObservableList<Track> allTracks,
                        ObjectProperty<LibraryView> activeView,
                        PlaybackService playback,
-                       PlayerUiHost host) {
+                       PlayerUiHost host,
+                       FavoritesService favorites) {
         this.allTracks = allTracks;
         this.activeView = activeView;
         this.playback = playback;
         this.host = host;
+        this.favorites = favorites;
         getStyleClass().add("library-pane");
 
         filteredTracks = new FilteredList<>(allTracks, track -> true);
@@ -184,6 +189,7 @@ public final class LibraryPane extends VBox {
             updateMeta();
             trackList.scrollTo(0);
         });
+        favorites.locations().addListener((SetChangeListener<String>) change -> updatePredicate());
         playback.currentTrackProperty().addListener((obs, oldTrack, newTrack) -> trackList.refresh());
 
         widthProperty().addListener((obs, oldValue, newValue) ->
@@ -255,6 +261,9 @@ public final class LibraryPane extends VBox {
         LibraryView view = activeView.get() == null ? LibraryView.ALL : activeView.get();
         String[] tokens = normalized.isBlank() ? new String[0] : normalized.split("\\s+");
         filteredTracks.setPredicate(track -> {
+            if (view == LibraryView.FAVORITES && !favorites.isFavorite(track)) {
+                return false;
+            }
             if (view == LibraryView.WITH_LYRICS && !track.hasLyrics()) {
                 return false;
             }
@@ -280,7 +289,9 @@ public final class LibraryPane extends VBox {
         LibraryView view = activeView.get() == null ? LibraryView.ALL : activeView.get();
         if (!query.isBlank()) {
             countLabel.setText("找到 " + sortedTracks.size() + " 首歌曲");
-        } else if (view == LibraryView.WITH_LYRICS || view == LibraryView.NO_LYRICS) {
+        } else if (view == LibraryView.FAVORITES
+                || view == LibraryView.WITH_LYRICS
+                || view == LibraryView.NO_LYRICS) {
             countLabel.setText("共 " + sortedTracks.size() + " 首歌曲");
         } else {
             int lyricCount = (int) allTracks.stream().filter(Track::hasLyrics).count();
@@ -321,6 +332,13 @@ public final class LibraryPane extends VBox {
                     "这里还没有音乐",
                     "支持 MP3、M4A、AAC、WAV、AIFF 等常见格式。确认文件夹后可以重新扫描。",
                     "重新扫描", host::requestScan));
+            return;
+        }
+        if (view == LibraryView.FAVORITES) {
+            trackList.setPlaceholder(emptyState(Icons.Glyph.HEART,
+                    "还没有喜欢的歌曲",
+                    "播放歌曲时点击底部的爱心按钮，就能把它加入这里。",
+                    null, null));
             return;
         }
         if (view == LibraryView.WITH_LYRICS) {

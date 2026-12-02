@@ -1,11 +1,13 @@
 package com.zllcy.music.ui.components;
 
+import com.zllcy.music.library.FavoritesService;
 import com.zllcy.music.model.PlaybackMode;
 import com.zllcy.music.model.Track;
 import com.zllcy.music.playback.PlaybackService;
 import com.zllcy.music.ui.Icons;
 import com.zllcy.music.ui.UiUtils;
 import com.zllcy.music.ui.controls.SeekBar;
+import javafx.collections.SetChangeListener;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
@@ -23,6 +25,7 @@ import javafx.scene.layout.VBox;
 public final class PlayerBar extends BorderPane {
 
     private final PlaybackService playback;
+    private final FavoritesService favorites;
 
     private final ArtworkView artwork = new ArtworkView(46, 9);
     private final Label titleLabel = UiUtils.label("未在播放", "mini-title");
@@ -32,6 +35,7 @@ public final class PlayerBar extends BorderPane {
     private final Button previousButton = transportButton(Icons.Glyph.PREVIOUS, 16, "上一首");
     private final Button playButton = UiUtils.iconButton(Icons.Glyph.PLAY, 18, 38, "播放");
     private final Button nextButton = transportButton(Icons.Glyph.NEXT, 16, "下一首");
+    private final Button favoriteButton = transportButton(Icons.Glyph.HEART, 16, "喜欢");
     private final Button muteButton = UiUtils.iconButton(Icons.Glyph.VOLUME, 16, 28, "静音");
 
     private final SeekBar seekBar = new SeekBar();
@@ -41,8 +45,9 @@ public final class PlayerBar extends BorderPane {
 
     private Runnable onPlayRequest = () -> { };
 
-    public PlayerBar(PlaybackService playback) {
+    public PlayerBar(PlaybackService playback, FavoritesService favorites) {
         this.playback = playback;
+        this.favorites = favorites;
         getStyleClass().add("player-bar");
         setPadding(new Insets(8, 16, 8, 16));
         setMinHeight(64);
@@ -52,6 +57,7 @@ public final class PlayerBar extends BorderPane {
         modeButton.getStyleClass().addAll("transport-button", "active");
         previousButton.getStyleClass().add("transport-button");
         nextButton.getStyleClass().add("transport-button");
+        favoriteButton.getStyleClass().add("transport-button");
 
         VBox center = buildTransport();
         setLeft(buildInfoBox());
@@ -67,6 +73,7 @@ public final class PlayerBar extends BorderPane {
         previousButton.setOnAction(event -> playback.previous());
         playButton.setOnAction(event -> onPlayRequest.run());
         nextButton.setOnAction(event -> playback.next());
+        favoriteButton.setOnAction(event -> favorites.toggle(playback.getCurrentTrack()));
         muteButton.setOnAction(event -> playback.toggleMute());
 
         volumeSlider.getStyleClass().add("volume-slider");
@@ -91,8 +98,10 @@ public final class PlayerBar extends BorderPane {
 
         playback.currentTrackProperty().addListener((obs, oldTrack, newTrack) -> {
             updateTrack(newTrack);
+            updateFavoriteState();
             updateProgress();
         });
+        favorites.locations().addListener((SetChangeListener<String>) change -> updateFavoriteState());
         playback.playingProperty().addListener((obs, oldValue, newValue) -> updatePlayState());
         playback.currentSecondsProperty().addListener((obs, oldValue, newValue) -> updateProgress());
         playback.durationSecondsProperty().addListener((obs, oldValue, newValue) -> updateProgress());
@@ -105,6 +114,7 @@ public final class PlayerBar extends BorderPane {
         });
 
         updateTrack(playback.getCurrentTrack());
+        updateFavoriteState();
         updatePlayState();
         updatePlaybackModeState();
         updateMuteState();
@@ -135,7 +145,7 @@ public final class PlayerBar extends BorderPane {
     }
 
     private VBox buildTransport() {
-        HBox controls = new HBox(8, modeButton, previousButton, playButton, nextButton);
+        HBox controls = new HBox(8, modeButton, previousButton, playButton, nextButton, favoriteButton);
         controls.setAlignment(Pos.CENTER);
         HBox.setMargin(playButton, new Insets(0, 3, 0, 3));
 
@@ -184,6 +194,18 @@ public final class PlayerBar extends BorderPane {
         playButton.setGraphic(Icons.view(playing ? Icons.Glyph.PAUSE : Icons.Glyph.PLAY, 18));
         UiUtils.installTooltip(playButton, playing ? "暂停" : "播放");
         playButton.setAccessibleText(playing ? "暂停" : "播放");
+    }
+
+    private void updateFavoriteState() {
+        Track track = playback.getCurrentTrack();
+        boolean liked = favorites.isFavorite(track);
+        String action = liked ? "取消喜欢" : "添加到我喜欢的";
+        favoriteButton.setDisable(track == null);
+        favoriteButton.setGraphic(Icons.view(
+                liked ? Icons.Glyph.HEART_FILLED : Icons.Glyph.HEART, 16));
+        toggleStyle(favoriteButton, "active", liked);
+        UiUtils.installTooltip(favoriteButton, action);
+        favoriteButton.setAccessibleText(action);
     }
 
     private void updatePlaybackModeState() {

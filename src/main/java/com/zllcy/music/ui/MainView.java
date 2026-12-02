@@ -2,6 +2,7 @@ package com.zllcy.music.ui;
 
 import com.zllcy.music.config.AppConfig;
 import com.zllcy.music.config.ConfigService;
+import com.zllcy.music.library.FavoritesService;
 import com.zllcy.music.library.LibraryService;
 import com.zllcy.music.library.ScanProgress;
 import com.zllcy.music.library.ScanResult;
@@ -25,6 +26,7 @@ import javafx.beans.property.SimpleObjectProperty;
 import javafx.collections.FXCollections;
 import javafx.collections.ListChangeListener;
 import javafx.collections.ObservableList;
+import javafx.collections.SetChangeListener;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
@@ -72,6 +74,7 @@ public final class MainView extends StackPane implements PlayerUiHost {
     private final ConfigService configService;
     private final AppConfig config;
     private final LibraryService libraryService = new LibraryService();
+    private final FavoritesService favorites = new FavoritesService();
     private final PlaybackService playback = new PlaybackService();
     private final ExecutorService ioExecutor = Executors.newVirtualThreadPerTaskExecutor();
     private final ObservableList<Track> tracks = FXCollections.observableArrayList();
@@ -106,6 +109,7 @@ public final class MainView extends StackPane implements PlayerUiHost {
         this.config = configService.load();
         this.latestScanAt = config.getLastScanAt();
         this.theme = new SimpleObjectProperty<>(AppTheme.fromConfig(config.getTheme()));
+        favorites.setAll(config.getFavoriteLocations());
         playback.setInitialState(config.getVolume(), parsePlaybackMode(config.getPlaybackMode()));
 
         getStyleClass().addAll("window-root", themeClass(theme.get()));
@@ -151,11 +155,11 @@ public final class MainView extends StackPane implements PlayerUiHost {
 
         sidebar = new Sidebar(activeView);
         sidebar.setOnOpenSettings(this::openSettings);
-        libraryPane = new LibraryPane(tracks, activeView, playback, this);
+        libraryPane = new LibraryPane(tracks, activeView, playback, this, favorites);
         libraryPane.setMinWidth(300);
         libraryPane.setOnCancelScan(this::cancelScan);
         nowPlayingPane = new NowPlayingPane(playback, ioExecutor);
-        playerBar = new PlayerBar(playback);
+        playerBar = new PlayerBar(playback, favorites);
         playerBar.setOnPlayRequest(this::playOrResume);
         settingsOverlay = new SettingsOverlay(theme);
         settingsOverlay.setOnChooseFolder(this::chooseLibraryFolder);
@@ -198,6 +202,11 @@ public final class MainView extends StackPane implements PlayerUiHost {
             scheduleConfigSave();
         });
         tracks.addListener((ListChangeListener<Track>) change -> updateSummary());
+        favorites.locations().addListener((SetChangeListener<String>) change -> {
+            config.setFavoriteLocations(favorites.snapshot());
+            updateSummary();
+            scheduleConfigSave();
+        });
         saveDebounce.setOnFinished(event -> saveConfigNow());
 
         applyTheme(theme.get());
@@ -600,7 +609,8 @@ public final class MainView extends StackPane implements PlayerUiHost {
 
     private void updateSummary() {
         int lyricCount = (int) tracks.stream().filter(Track::hasLyrics).count();
-        sidebar.setCounts(tracks.size(), lyricCount);
+        int favoriteCount = (int) tracks.stream().filter(favorites::isFavorite).count();
+        sidebar.setCounts(tracks.size(), favoriteCount, lyricCount);
         updateSettingsStats();
     }
 
@@ -623,6 +633,7 @@ public final class MainView extends StackPane implements PlayerUiHost {
         PlaybackMode mode = playback.getPlaybackMode();
         config.setPlaybackMode((mode == null ? PlaybackMode.SHUFFLE : mode).name());
         config.setLastScanAt(latestScanAt);
+        config.setFavoriteLocations(favorites.snapshot());
         configService.save(config);
     }
 
