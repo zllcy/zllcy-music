@@ -258,6 +258,9 @@ public final class LibraryPane extends VBox {
             if (view == LibraryView.WITH_LYRICS && !track.hasLyrics()) {
                 return false;
             }
+            if (view == LibraryView.NO_LYRICS && track.hasLyrics()) {
+                return false;
+            }
             if (tokens.length == 0) {
                 return true;
             }
@@ -274,8 +277,11 @@ public final class LibraryPane extends VBox {
 
     private void updateMeta() {
         String query = searchField.getText() == null ? "" : searchField.getText().trim();
+        LibraryView view = activeView.get() == null ? LibraryView.ALL : activeView.get();
         if (!query.isBlank()) {
             countLabel.setText("找到 " + sortedTracks.size() + " 首歌曲");
+        } else if (view == LibraryView.WITH_LYRICS || view == LibraryView.NO_LYRICS) {
+            countLabel.setText("共 " + sortedTracks.size() + " 首歌曲");
         } else {
             int lyricCount = (int) allTracks.stream().filter(Track::hasLyrics).count();
             countLabel.setText("共 " + allTracks.size() + " 首歌曲 · " + lyricCount + " 首带歌词");
@@ -322,6 +328,13 @@ public final class LibraryPane extends VBox {
                     "还没有配对歌词",
                     "把与歌曲同名的 .lrc 文件放在歌曲旁边，然后重新扫描资料库。",
                     "重新扫描", host::requestScan));
+            return;
+        }
+        if (view == LibraryView.NO_LYRICS) {
+            trackList.setPlaceholder(emptyState(Icons.Glyph.CHECK,
+                    "所有歌曲都有歌词",
+                    "当前资料库里没有缺少歌词的歌曲。",
+                    null, null));
             return;
         }
         trackList.setPlaceholder(emptyState(Icons.Glyph.NOTE,

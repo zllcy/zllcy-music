@@ -56,7 +56,8 @@ public final class Sidebar extends VBox {
         nav.getChildren().addAll(
                 createNavItem(LibraryView.ALL, Icons.Glyph.NOTE),
                 createNavItem(LibraryView.RECENT, Icons.Glyph.CLOCK),
-                createNavItem(LibraryView.WITH_LYRICS, Icons.Glyph.LYRICS));
+                createNavItem(LibraryView.WITH_LYRICS, Icons.Glyph.LYRICS),
+                createNavItem(LibraryView.NO_LYRICS, Icons.Glyph.LYRICS_OFF));
         countLabels.get(LibraryView.RECENT).setVisible(false);
         countLabels.get(LibraryView.RECENT).setManaged(false);
 
@@ -112,6 +113,7 @@ public final class Sidebar extends VBox {
     public void setCounts(int total, int withLyrics) {
         countLabels.get(LibraryView.ALL).setText(String.valueOf(total));
         countLabels.get(LibraryView.WITH_LYRICS).setText(String.valueOf(withLyrics));
+        countLabels.get(LibraryView.NO_LYRICS).setText(String.valueOf(Math.max(0, total - withLyrics)));
     }
 
     public void setDirectory(String directory) {

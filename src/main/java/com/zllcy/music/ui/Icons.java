@@ -25,6 +25,7 @@ public final class Icons {
         NOTE("M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z"),
         CLOSE("M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"),
         LYRICS("M4 6h12v2H4V6zm0 5h8v2H4v-2zm0 5h12v2H4v-2zm14-6v6.26a2.5 2.5 0 1 0 2 2.46V8h-2z"),
+        LYRICS_OFF("M4 6h12v2H4V6zm0 5h8v2H4v-2zm0 5h12v2H4v-2zm14-6v6.26a2.5 2.5 0 1 0 2 2.46V8h-2zM2.41 1L1 2.41l20 20 1.41-1.41-20-20z"),
         WAVE("M7 18h2V6H7v12zm4 4h2V2h-2v20zm-8-8h2v-4H3v4zm12 4h2V6h-2v12zm4-8v4h2v-4h-2z"),
         CHECK("M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"),
         WARNING("M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z"),
