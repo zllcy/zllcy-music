@@ -94,11 +94,6 @@ public final class PlayerBar extends BorderPane {
             updateProgress();
         });
         playback.playingProperty().addListener((obs, oldValue, newValue) -> updatePlayState());
-        playback.preparingProperty().addListener((obs, oldValue, newValue) -> {
-            updateTrack(playback.getCurrentTrack());
-            updatePlayState();
-            updateProgress();
-        });
         playback.currentSecondsProperty().addListener((obs, oldValue, newValue) -> updateProgress());
         playback.durationSecondsProperty().addListener((obs, oldValue, newValue) -> updateProgress());
         playback.playbackModeProperty().addListener((obs, oldValue, newValue) -> updatePlaybackModeState());
@@ -179,21 +174,16 @@ public final class PlayerBar extends BorderPane {
         }
         artwork.setArtwork(track);
         titleLabel.setText(track.displayTitle());
-        boolean preparing = playback.isPreparing();
-        String artist = preparing ? "正在准备 FLAC 音频…" : track.displayArtist();
-        artistLabel.setText(artist);
+        artistLabel.setText(track.displayArtist());
         UiUtils.installTooltip(titleLabel, track.displayTitle());
-        UiUtils.installTooltip(artistLabel,
-                preparing ? "正在后台解码 FLAC，请稍候…" : track.displayArtist());
+        UiUtils.installTooltip(artistLabel, track.displayArtist());
     }
 
     private void updatePlayState() {
-        boolean preparing = playback.isPreparing();
         boolean playing = playback.isPlaying();
-        playButton.setDisable(preparing);
         playButton.setGraphic(Icons.view(playing ? Icons.Glyph.PAUSE : Icons.Glyph.PLAY, 18));
-        UiUtils.installTooltip(playButton, preparing ? "正在准备 FLAC 音频…" : playing ? "暂停" : "播放");
-        playButton.setAccessibleText(preparing ? "正在准备 FLAC 音频" : playing ? "暂停" : "播放");
+        UiUtils.installTooltip(playButton, playing ? "暂停" : "播放");
+        playButton.setAccessibleText(playing ? "暂停" : "播放");
     }
 
     private void updatePlaybackModeState() {
@@ -227,7 +217,7 @@ public final class PlayerBar extends BorderPane {
         totalLabel.setText(duration > 0 ? UiUtils.formatTime(duration) : "--:--");
         elapsedLabel.setText(UiUtils.formatTime(current));
         seekBar.setFraction(duration > 0 ? Math.max(0, Math.min(1, current / duration)) : 0);
-        seekBar.setDisable(playback.getCurrentTrack() == null || playback.isPreparing());
+        seekBar.setDisable(playback.getCurrentTrack() == null);
     }
 
     private double currentDuration() {

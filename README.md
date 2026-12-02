@@ -32,7 +32,7 @@
 - **LRC 歌词同步**：按「同目录 + 同名」自动配对歌词，支持一行多个时间戳、`[offset:]` 偏移和逐字时间标签；播放时自动滚动并高亮当前行。
 - **三种播放模式**：底部播放栏用一个按钮在随机播放、循环播放、单曲循环之间切换，默认随机播放；当前模式会自动保存。
 - **Apple 风格界面**：三栏布局、圆角无边框窗口，浅色 / 深色主题一键切换；主题和音量会自动保存。
-- **多格式播放**：MP3、M4A、M4B、AAC、WAV、AIFF 直接播放；FLAC 在后台解码为 WAV 缓存，支持 16/24-bit。
+- **多格式播放**：MP3、M4A、M4B、AAC、WAV、AIFF 直接播放；FLAC 由内置解码器直接输出 PCM（支持 16/24-bit），不生成转码缓存，也不再占用额外磁盘空间。
 - **Windows 便携包**：提供 jpackage 打包脚本，一条命令生成内置 Java 运行时的免安装 exe、ZIP 和可选安装包。
 
 ## 环境要求
@@ -92,10 +92,11 @@ mvn javafx:run
 | --- | --- |
 | 刮削 + 展示 | MP3、M4A、M4B、AAC、WAV、AIFF、FLAC、OGG、OPUS、WMA |
 | 直接播放（JavaFX Media） | MP3、M4A、M4B、AAC、WAV、AIFF |
-| 播放（后台解码为 WAV 缓存） | FLAC（支持 16/24-bit；多声道会下混为立体声） |
+| 直接播放（内置解码 + Java Sound） | FLAC（支持 16/24-bit；多声道会下混为立体声） |
 
-FLAC 使用纯 Java 解码后缓存为 WAV 再交给 JavaFX 播放。首次播放 FLAC 时底部播放器会显示
-「正在准备 FLAC 音频…」，解码完成后开始播放；之后再次播放同一文件会直接复用缓存。
+FLAC 由纯 Java 解码器逐帧解码后直接写入系统音频输出，不会生成 WAV、WMA 等转码文件。
+播放时可以正常暂停、拖动进度和切换音量。播放前会读取文件头判断实际内容，因此即使
+文件后缀写错（例如实际是 MP3 的 `.flac` 文件），也能按真实格式正常播放，无需改名。
 OGG、OPUS、WMA 会被扫描和展示，但当前仍无法播放，并会在列表中显示警告图标。
 
 ## 数据目录
@@ -105,13 +106,12 @@ OGG、OPUS、WMA 会被扫描和展示，但当前仍无法播放，并会在列
 - `config.json`：音乐文件夹、主题、音量、播放模式、上次扫描时间
 - `library-cache.json`：资料库刮削缓存，启动时优先读取
 - `covers/`：从音频标签中提取并缓存的封面图片
-- `flac-cache/`：FLAC 解码后的 WAV 缓存，可安全删除（下次播放会重新生成）
 
 开发调试时可在启动 JVM 中加入系统属性 `-Dzllcy.home=<目录>` 覆盖数据目录
 （`javafx:run` 的 VM 参数可通过插件的 `<options>` 配置传入）。
 
-删除 `library-cache.json` 后重新扫描即可强制刷新元数据。FLAC 缓存会在超过
-约 2 GB 或 45 天未使用时自动清理。
+删除 `library-cache.json` 后重新扫描即可强制刷新元数据。FLAC 直接解码播放，
+数据目录中不会生成转码缓存文件。
 
 ## 打包 Windows 可执行文件
 
@@ -150,9 +150,11 @@ powershell -ExecutionPolicy Bypass -File package\package-windows.ps1 -Installer
 
 - `Track.location` 使用 URI 存储，不绑定本地路径；播放队列和 UI 只依赖 `Track` 模型。
 - `LibraryService` 目前实现本地目录遍历与同名歌词配对，扫描在虚拟线程中执行。
-- `PlaybackService` 对 FLAC 走单独的异步路径：`FlacTranscoder` 在后台解码并自行写入
-  正确的 WAV 头，避免 Java Sound SPI 把压缩文件长度误当成 PCM 帧数；随后仍由
-  JavaFX `MediaPlayer` 负责播放、跳转、音量和结束回调。
+- `PlaybackService` 通过两个播放后端工作：普通格式由 `MediaAudioEngine` 封装 JavaFX
+  `MediaPlayer`；FLAC 由 `FlacAudioEngine` 在工作线程中解码为 16 位 PCM，直接写入
+  Java Sound `SourceDataLine`，并自行处理暂停、进度、跳转和结束回调。
+- 播放前会读取文件头判断真实格式：内容为 FLAC 时走后端解码，扩展名错误但实际是
+  MP3 等 JavaFX 支持的格式时仍交给 `MediaPlayer`，不需要修改文件名。
 - FLAC 解码依赖 [`com.tianscar.javasound:javasound-flac`](https://github.com/Tianscar/javasound-flac)
   （LGPL 2.1 / Apache 2.0），无需安装系统解码器。
 - 远程 SMB / WebDAV 的后续扩展点：

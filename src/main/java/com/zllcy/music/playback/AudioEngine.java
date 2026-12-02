@@ -1,0 +1,41 @@
+package com.zllcy.music.playback;
+
+/**
+ * 播放后端抽象。普通格式交给 JavaFX Media，FLAC 则由纯 Java 解码后直接写入
+ * Java Sound 输出，两种后端向 {@link PlaybackService} 暴露相同的控制接口。
+ *
+ * <p>回调可能来自任意线程，调用方需要自行切回 JavaFX 应用线程。</p>
+ */
+interface AudioEngine {
+
+    /** 继续或开始播放。 */
+    void play();
+
+    /** 暂停播放，保留当前进度。 */
+    void pause();
+
+    /** 跳转到指定秒数，具体精度由后端决定。 */
+    void seek(double seconds);
+
+    /** 设置 0 到 1 之间的线性音量。 */
+    void setVolume(double volume);
+
+    /** 停止播放并释放音频设备。调用后不再收到事件。 */
+    void dispose();
+
+    /** 播放后端事件。 */
+    interface Listener {
+
+        /** 音频的真实时长；已知时才会触发。 */
+        void onDuration(double seconds);
+
+        void onPlaying(boolean playing);
+
+        void onPosition(double seconds);
+
+        /** 音频已经真正播放到结尾。 */
+        void onEnded();
+
+        void onError(String message);
+    }
+}

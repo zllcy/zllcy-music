@@ -1,5 +1,6 @@
 package com.zllcy.music.config;
 
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
@@ -31,14 +32,8 @@ public final class AppPaths {
         return home().resolve("covers");
     }
 
-    /** FLAC 曲目解码后的 WAV 缓存；应用关闭后可安全删除。 */
-    public static Path flacCacheDirectory() {
-        return home().resolve("flac-cache");
-    }
-
-    public static void ensureDirectories() throws java.io.IOException {
+    public static void ensureDirectories() throws IOException {
         Files.createDirectories(home());
         Files.createDirectories(coversDirectory());
-        Files.createDirectories(flacCacheDirectory());
     }
 }

@@ -14,30 +14,26 @@ import javafx.beans.property.ReadOnlyObjectProperty;
 import javafx.beans.property.SimpleBooleanProperty;
 import javafx.beans.property.SimpleDoubleProperty;
 import javafx.beans.property.SimpleObjectProperty;
-import javafx.scene.media.Media;
-import javafx.scene.media.MediaException;
-import javafx.scene.media.MediaPlayer;
-import javafx.util.Duration;
 
+import java.io.IOException;
+import java.net.URI;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.concurrent.CancellationException;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
 import java.util.function.BiConsumer;
 
 /**
- * JavaFX MediaPlayer 封装，提供简单的播放顺序模型（随机、列表循环、单曲循环、上一首）。
- * 所有方法都必须在 JavaFX 应用线程上调用。
+ * 播放队列与播放顺序控制器。
+ *
+ * <p>普通格式交给 JavaFX Media 播放；FLAC（或实际内容为 FLAC 但后缀错误的文件）
+ * 交给 {@link FlacAudioEngine} 直接用 Java Sound 输出，不再生成 WAV 缓存。
+ * 所有公开方法都必须在 JavaFX 应用线程上调用。</p>
  */
 public final class PlaybackService {
 
     private final ObjectProperty<Track> currentTrack = new SimpleObjectProperty<>();
     private final ReadOnlyBooleanWrapper playing = new ReadOnlyBooleanWrapper(false);
-    private final ReadOnlyBooleanWrapper preparing = new ReadOnlyBooleanWrapper(false);
     private final ReadOnlyDoubleWrapper currentSeconds = new ReadOnlyDoubleWrapper(0);
     private final ReadOnlyDoubleWrapper durationSeconds = new ReadOnlyDoubleWrapper(0);
     private final ObjectProperty<PlaybackMode> playbackMode = new SimpleObjectProperty<>(PlaybackMode.SHUFFLE);
@@ -46,17 +42,11 @@ public final class PlaybackService {
 
     private final List<Track> queue = new ArrayList<>();
     private final List<Integer> playOrder = new ArrayList<>();
-    private final FlacTranscoder flacTranscoder = new FlacTranscoder();
-    private final ExecutorService flacExecutor = Executors.newSingleThreadExecutor(runnable -> {
-        Thread thread = new Thread(runnable, "zllcy-flac-transcoder");
-        thread.setDaemon(true);
-        return thread;
-    });
     private int orderPosition = -1;
     private long playbackGeneration;
-    private Future<?> flacFuture;
+    private boolean ended;
     private boolean disposed;
-    private MediaPlayer mediaPlayer;
+    private AudioEngine engine;
     private BiConsumer<Track, String> errorHandler = (track, message) -> System.err.println(message);
 
     public PlaybackService() {
@@ -79,15 +69,6 @@ public final class PlaybackService {
 
     public boolean isPlaying() {
         return playing.get();
-    }
-
-    /** 当 FLAC 曲目正在解码为可播放的 WAV 缓存时为 true。 */
-    public ReadOnlyBooleanProperty preparingProperty() {
-        return preparing.getReadOnlyProperty();
-    }
-
-    public boolean isPreparing() {
-        return preparing.get();
     }
 
     public ReadOnlyDoubleProperty currentSecondsProperty() {
@@ -152,47 +133,40 @@ public final class PlaybackService {
     }
 
     public void togglePlayPause() {
-        if (preparing.get() || mediaPlayer == null || currentTrack.get() == null) {
+        Track track = currentTrack.get();
+        if (track == null) {
             return;
         }
-        MediaPlayer.Status status = mediaPlayer.getStatus();
-        if (status == MediaPlayer.Status.PLAYING) {
-            mediaPlayer.pause();
+        if (ended || engine == null) {
+            startTrack(track);
             return;
         }
-        if ((status == MediaPlayer.Status.STOPPED || status == MediaPlayer.Status.HALTED)
-                && durationSeconds.get() > 0
-                && currentSeconds.get() >= durationSeconds.get() - 0.4) {
-            mediaPlayer.seek(Duration.ZERO);
+        if (playing.get()) {
+            engine.pause();
+        } else {
+            engine.play();
         }
-        mediaPlayer.play();
     }
 
     public void pause() {
-        if (preparing.get()) {
-            return;
-        }
-        if (mediaPlayer != null && mediaPlayer.getStatus() == MediaPlayer.Status.PLAYING) {
-            mediaPlayer.pause();
+        if (engine != null) {
+            engine.pause();
         }
     }
 
     public void resume() {
-        if (preparing.get()) {
-            return;
-        }
-        if (mediaPlayer != null && mediaPlayer.getStatus() != MediaPlayer.Status.PLAYING) {
-            mediaPlayer.play();
+        if (engine != null && !ended) {
+            engine.play();
         }
     }
 
     public void seek(double seconds) {
-        if (preparing.get() || mediaPlayer == null) {
+        if (engine == null || ended) {
             return;
         }
         double max = durationSeconds.get();
         double target = Math.max(0, max > 0 ? Math.min(seconds, max) : seconds);
-        mediaPlayer.seek(Duration.seconds(target));
+        engine.seek(target);
         currentSeconds.set(target);
     }
 
@@ -201,10 +175,10 @@ public final class PlaybackService {
     }
 
     public void previous() {
-        if (mediaPlayer == null && currentTrack.get() == null) {
+        if (engine == null && currentTrack.get() == null) {
             return;
         }
-        if (mediaPlayer != null && !preparing.get() && currentSeconds.get() > 3.0) {
+        if (engine != null && !ended && currentSeconds.get() > 3.0) {
             seek(0);
             return;
         }
@@ -246,14 +220,11 @@ public final class PlaybackService {
         }
         disposed = true;
         playbackGeneration++;
-        cancelFlacConversion();
-        flacExecutor.shutdownNow();
-        preparing.set(false);
         playing.set(false);
-        if (mediaPlayer != null) {
-            mediaPlayer.stop();
-            mediaPlayer.dispose();
-            mediaPlayer = null;
+        AudioEngine current = engine;
+        engine = null;
+        if (current != null) {
+            current.dispose();
         }
         queue.clear();
         playOrder.clear();
@@ -334,9 +305,8 @@ public final class PlaybackService {
             return;
         }
 
-        disposeCurrentPlayer();
+        disposeCurrentEngine();
         long generation = ++playbackGeneration;
-        cancelFlacConversion();
 
         Track previous = currentTrack.get();
         if (!track.equals(previous)) {
@@ -345,131 +315,31 @@ public final class PlaybackService {
         currentSeconds.set(0);
         durationSeconds.set(Math.max(0, track.getDurationSeconds()));
         playing.set(false);
-        preparing.set(false);
+        ended = false;
 
-        if (flacTranscoder.supports(track)) {
-            preparing.set(true);
-            try {
-                flacFuture = flacExecutor.submit(() -> prepareFlac(track, generation));
-            } catch (RuntimeException e) {
-                preparing.set(false);
-                errorHandler.accept(track, "无法播放 " + track.displayTitle() + "：" + friendlyError(e));
+        EngineCallbacks callbacks = new EngineCallbacks(track, generation);
+        try {
+            Path local = localPath(track);
+            if (local != null && FlacContentDetector.isFlac(local)) {
+                engine = new FlacAudioEngine(local,
+                        Math.max(0, track.getDurationSeconds()), effectiveVolume(), callbacks);
+            } else {
+                if (local == null && "flac".equals(track.formatKey())) {
+                    throw new IOException("远程 FLAC 音频暂不支持播放");
+                }
+                engine = new MediaAudioEngine(track.getLocation(), effectiveVolume(), callbacks);
             }
-            return;
-        }
-
-        startMediaPlayer(track, track.getLocation(), generation);
-    }
-
-    /** FLAC 路径中运行在工作线程上的部分；结果会切回 FX 线程应用。 */
-    private void prepareFlac(Track track, long generation) {
-        try {
-            Path wav = flacTranscoder.prepare(track);
-            runOnFxThread(() -> {
-                if (!isCurrentRequest(track, generation)) {
-                    return;
-                }
-                preparing.set(false);
-                startMediaPlayer(track, wav.toUri().toString(), generation);
-            });
-        } catch (CancellationException ignored) {
-            // 新曲目切换或应用关闭打断了转换。
-        } catch (Exception e) {
-            runOnFxThread(() -> {
-                if (!isCurrentRequest(track, generation)) {
-                    return;
-                }
-                preparing.set(false);
-                playing.set(false);
-                errorHandler.accept(track, "无法播放 " + track.displayTitle() + "：" + friendlyError(e));
-            });
-        }
-    }
-
-    private void startMediaPlayer(Track track, String source, long generation) {
-        if (!isCurrentRequest(track, generation)) {
-            return;
-        }
-        preparing.set(false);
-        try {
-            Media media = new Media(source);
-            MediaPlayer player = new MediaPlayer(media);
-            mediaPlayer = player;
-            player.setVolume(effectiveVolume());
-
-            player.totalDurationProperty().addListener((obs, oldValue, newValue) -> {
-                if (player == mediaPlayer && newValue != null && !newValue.isUnknown() && !newValue.isIndefinite()) {
-                    durationSeconds.set(newValue.toSeconds());
-                }
-            });
-            player.currentTimeProperty().addListener((obs, oldValue, newValue) -> {
-                if (player == mediaPlayer && newValue != null) {
-                    currentSeconds.set(newValue.toSeconds());
-                }
-            });
-            player.setOnPlaying(() -> {
-                if (player == mediaPlayer) {
-                    playing.set(true);
-                }
-            });
-            player.setOnPaused(() -> {
-                if (player == mediaPlayer) {
-                    playing.set(false);
-                }
-            });
-            player.setOnStopped(() -> {
-                if (player == mediaPlayer) {
-                    playing.set(false);
-                }
-            });
-            player.setOnEndOfMedia(() -> onMediaEnded(player));
-            player.setOnError(() -> handleMediaError(track, player));
-            player.setOnHalted(() -> handleMediaError(track, player));
-            player.play();
         } catch (Exception e) {
             playing.set(false);
             errorHandler.accept(track, "无法播放 " + track.displayTitle() + "：" + friendlyError(e));
         }
     }
 
-    private boolean isCurrentRequest(Track track, long generation) {
-        return !disposed
-                && generation == playbackGeneration
-                && track.equals(currentTrack.get());
-    }
-
-    private static void runOnFxThread(Runnable action) {
-        try {
-            Platform.runLater(action);
-        } catch (IllegalStateException ignored) {
-            // JavaFX 工具包已经关闭。
-        }
-    }
-
-    private void cancelFlacConversion() {
-        Future<?> future = flacFuture;
-        flacFuture = null;
-        if (future != null) {
-            future.cancel(true);
-        }
-    }
-
-    private void onMediaEnded(MediaPlayer player) {
-        if (player != mediaPlayer) {
-            return;
-        }
-        if (playbackMode.get() == PlaybackMode.SINGLE) {
-            player.seek(Duration.ZERO);
-            player.play();
-            return;
-        }
-        advance(true);
-    }
-
     private void advance(boolean automatic) {
         if (playOrder.isEmpty()) {
             if (automatic) {
                 playing.set(false);
+                ended = true;
             }
             return;
         }
@@ -477,7 +347,7 @@ public final class PlaybackService {
             int candidate = orderPosition + step;
             if (candidate >= playOrder.size()) {
                 // 随机播放按打乱后的顺序循环，循环播放按原顺序循环；
-                // 单曲循环的自动重播在 onMediaEnded 中处理，手动下一首不越过队列末尾。
+                // 单曲循环的自动重播在自然结束后处理，手动下一首不越过队列末尾。
                 if (playbackMode.get() == PlaybackMode.SINGLE) {
                     break;
                 }
@@ -493,49 +363,142 @@ public final class PlaybackService {
         }
         if (automatic) {
             playing.set(false);
+            ended = true;
             currentSeconds.set(durationSeconds.get());
         }
     }
 
-    private void handleMediaError(Track track, MediaPlayer player) {
-        if (player != mediaPlayer) {
+    private void handleEngineEnded(Track track) {
+        if (playbackMode.get() == PlaybackMode.SINGLE) {
+            startTrack(track);
             return;
         }
-        playing.set(false);
-        MediaException error = player.getError();
-        String detail = error == null ? "未知播放错误" : friendlyError(error);
-        errorHandler.accept(track, "播放失败：" + detail);
+        advance(true);
     }
 
-    private String friendlyError(Throwable error) {
-        if (error instanceof MediaException mediaException) {
-            return switch (mediaException.getType()) {
-                case MEDIA_UNSUPPORTED -> "媒体格式不受支持";
-                case MEDIA_UNAVAILABLE -> "文件不可访问";
-                case MEDIA_CORRUPTED -> "文件已损坏";
-                default -> mediaException.getMessage() == null ? "媒体错误" : mediaException.getMessage();
-            };
+    private void disposeCurrentEngine() {
+        AudioEngine current = engine;
+        engine = null;
+        if (current != null) {
+            current.dispose();
         }
-        return error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage();
-    }
-
-    private void disposeCurrentPlayer() {
-        if (mediaPlayer == null) {
-            return;
-        }
-        MediaPlayer old = mediaPlayer;
-        mediaPlayer = null;
-        old.stop();
-        old.dispose();
     }
 
     private void applyVolume() {
-        if (mediaPlayer != null) {
-            mediaPlayer.setVolume(effectiveVolume());
+        if (engine != null) {
+            engine.setVolume(effectiveVolume());
         }
     }
 
     private double effectiveVolume() {
         return muted.get() ? 0 : Math.max(0, Math.min(1, volume.get()));
+    }
+
+    private boolean isCurrentRequest(Track track, long generation) {
+        return !disposed
+                && generation == playbackGeneration
+                && track.equals(currentTrack.get());
+    }
+
+    /** 把本地 file URI 解析为路径；远程地址返回 null。 */
+    private static Path localPath(Track track) {
+        String location = track.getLocation();
+        if (location == null || location.isBlank()) {
+            return null;
+        }
+        try {
+            URI uri = URI.create(location);
+            if (uri.getScheme() == null) {
+                return Path.of(location).toAbsolutePath();
+            }
+            if ("file".equalsIgnoreCase(uri.getScheme())) {
+                return Path.of(uri);
+            }
+            return null;
+        } catch (Exception e) {
+            // 少数扫描结果可能直接保存了 Windows 路径而不是 URI。
+            try {
+                return Path.of(location).toAbsolutePath();
+            } catch (Exception ignored) {
+                return null;
+            }
+        }
+    }
+
+    private static void runOnFxThread(Runnable action) {
+        if (Platform.isFxApplicationThread()) {
+            action.run();
+            return;
+        }
+        try {
+            Platform.runLater(action);
+        } catch (IllegalStateException ignored) {
+            // JavaFX 工具包已经关闭。
+        }
+    }
+
+    private static String friendlyError(Throwable error) {
+        String message = error.getMessage();
+        if (message == null || message.isBlank()) {
+            return error.getClass().getSimpleName();
+        }
+        return message;
+    }
+
+    private final class EngineCallbacks implements AudioEngine.Listener {
+
+        private final Track track;
+        private final long generation;
+
+        private EngineCallbacks(Track track, long generation) {
+            this.track = track;
+            this.generation = generation;
+        }
+
+        @Override
+        public void onDuration(double seconds) {
+            runOnFxThread(() -> {
+                if (isCurrentRequest(track, generation) && seconds > 0) {
+                    durationSeconds.set(seconds);
+                }
+            });
+        }
+
+        @Override
+        public void onPlaying(boolean value) {
+            runOnFxThread(() -> {
+                if (isCurrentRequest(track, generation)) {
+                    playing.set(value);
+                }
+            });
+        }
+
+        @Override
+        public void onPosition(double seconds) {
+            runOnFxThread(() -> {
+                if (isCurrentRequest(track, generation)) {
+                    currentSeconds.set(Math.max(0, seconds));
+                }
+            });
+        }
+
+        @Override
+        public void onEnded() {
+            runOnFxThread(() -> {
+                if (isCurrentRequest(track, generation)) {
+                    handleEngineEnded(track);
+                }
+            });
+        }
+
+        @Override
+        public void onError(String message) {
+            runOnFxThread(() -> {
+                if (isCurrentRequest(track, generation)) {
+                    playing.set(false);
+                    errorHandler.accept(track, "无法播放 " + track.displayTitle() + "：" + message);
+                }
+            });
+        }
     }
 }

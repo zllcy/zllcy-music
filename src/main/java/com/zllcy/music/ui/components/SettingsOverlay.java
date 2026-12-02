@@ -314,7 +314,7 @@ public final class SettingsOverlay extends StackPane {
 
         // 格式说明
         VBox formatSection = section("关于格式",
-                "可直接播放 MP3、M4A、M4B、AAC、WAV、AIFF 和 FLAC；FLAC 会在后台解码为 WAV 后播放，首次播放可能需要稍等。OGG、OPUS、WMA 仍会被刮削和展示，但暂时无法播放。");
+                "可直接播放 MP3、M4A、M4B、AAC、WAV、AIFF 和 FLAC；FLAC 直接解码播放，不会生成转码缓存。OGG、OPUS、WMA 仍会被刮削和展示，但暂时无法播放。");
         Label hint = UiUtils.label("歌词文件与歌曲同名，放在同一文件夹即可，例如：晴天.mp3 + 晴天.lrc。", "settings-hint");
         hint.setWrapText(true);
         formatSection.getChildren().add(hint);
