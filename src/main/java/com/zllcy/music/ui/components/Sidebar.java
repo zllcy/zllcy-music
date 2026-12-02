@@ -99,7 +99,7 @@ public final class Sidebar extends VBox {
         UiUtils.installTooltip(sourceCard, "打开设置并管理音乐文件夹");
 
         Region spacer = UiUtils.vSpacer();
-        Label version = UiUtils.label("ZLLCY MUSIC  ·  1.0", "sidebar-version");
+        Label version = UiUtils.label("ZLLCY MUSIC  ·  1.1.0", "sidebar-version");
 
         getChildren().addAll(heading, nav, spacer, sourceCard, version);
 
