@@ -73,12 +73,15 @@ final class FlacAudioEngine implements AudioEngine {
         if (disposed.get() || finished) {
             return;
         }
+        boolean wasPaused;
         synchronized (stateLock) {
+            wasPaused = paused;
             paused = false;
-            if (line != null) {
-                line.start();
-                listener.onPlaying(true);
-            }
+            stateLock.notifyAll();
+        }
+        // 声卡的 start/stop 统一交给解码线程，避免与阻塞中的 write() 并发操作同一条输出线。
+        if (wasPaused) {
+            listener.onPlaying(true);
         }
     }
 
@@ -87,12 +90,14 @@ final class FlacAudioEngine implements AudioEngine {
         if (disposed.get() || finished) {
             return;
         }
+        boolean wasPlaying;
         synchronized (stateLock) {
+            wasPlaying = !paused;
             paused = true;
-            if (line != null) {
-                line.stop();
-                listener.onPlaying(false);
-            }
+            stateLock.notifyAll();
+        }
+        if (wasPlaying) {
+            listener.onPlaying(false);
         }
     }
 
@@ -186,6 +191,14 @@ final class FlacAudioEngine implements AudioEngine {
             boolean endOfStream = false;
 
             while (!disposed.get()) {
+                if (paused) {
+                    waitIfPaused(output);
+                    if (disposed.get()) {
+                        break;
+                    }
+                    continue;
+                }
+
                 double requestedSeek = pendingSeekSeconds;
                 if (requestedSeek != NO_SEEK) {
                     pendingSeekSeconds = NO_SEEK;
@@ -342,8 +355,46 @@ final class FlacAudioEngine implements AudioEngine {
         return new SeekResult(state, targetSample);
     }
 
+    /**
+     * 由解码线程停住/恢复声卡，避免跨线程操作阻塞中的 write()。
+     */
+    private void waitIfPaused(SourceDataLine output) {
+        synchronized (stateLock) {
+            if (!paused) {
+                return;
+            }
+            try {
+                output.stop();
+            } catch (IllegalStateException ignored) {
+                // 播放器正在关闭。
+            }
+            while (paused && !disposed.get()) {
+                try {
+                    stateLock.wait();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
+            }
+            if (!disposed.get()) {
+                try {
+                    output.start();
+                } catch (IllegalStateException ignored) {
+                    // 播放器正在关闭。
+                }
+            }
+        }
+    }
+
     private void waitForPlaybackEnd(SourceDataLine output, long endSample) {
         while (!disposed.get() && pendingSeekSeconds == NO_SEEK) {
+            if (paused) {
+                waitIfPaused(output);
+                if (disposed.get()) {
+                    return;
+                }
+                continue;
+            }
             if (playedSamples(output) >= endSample) {
                 return;
             }
