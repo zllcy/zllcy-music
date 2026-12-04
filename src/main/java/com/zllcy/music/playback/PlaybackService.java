@@ -1,5 +1,6 @@
 package com.zllcy.music.playback;
 
+import com.zllcy.music.library.WebDavConfig;
 import com.zllcy.music.model.PlaybackMode;
 import com.zllcy.music.model.Track;
 import javafx.application.Platform;
@@ -34,6 +35,7 @@ public final class PlaybackService {
 
     private final ObjectProperty<Track> currentTrack = new SimpleObjectProperty<>();
     private final ReadOnlyBooleanWrapper playing = new ReadOnlyBooleanWrapper(false);
+    private final ReadOnlyBooleanWrapper loading = new ReadOnlyBooleanWrapper(false);
     private final ReadOnlyDoubleWrapper currentSeconds = new ReadOnlyDoubleWrapper(0);
     private final ReadOnlyDoubleWrapper durationSeconds = new ReadOnlyDoubleWrapper(0);
     private final ObjectProperty<PlaybackMode> playbackMode = new SimpleObjectProperty<>(PlaybackMode.SHUFFLE);
@@ -47,6 +49,7 @@ public final class PlaybackService {
     private boolean ended;
     private boolean disposed;
     private AudioEngine engine;
+    private WebDavConfig remoteSource;
     private BiConsumer<Track, String> errorHandler = (track, message) -> System.err.println(message);
 
     public PlaybackService() {
@@ -69,6 +72,15 @@ public final class PlaybackService {
 
     public boolean isPlaying() {
         return playing.get();
+    }
+
+    /** 远程歌曲正在缓冲开头部分，缓冲完成后开始出声。 */
+    public ReadOnlyBooleanProperty loadingProperty() {
+        return loading.getReadOnlyProperty();
+    }
+
+    public boolean isLoading() {
+        return loading.get();
     }
 
     public ReadOnlyDoubleProperty currentSecondsProperty() {
@@ -113,6 +125,11 @@ public final class PlaybackService {
                 : errorHandler;
     }
 
+    /** 设置当前 WebDAV 音源；为 null 时远程地址仍交给 JavaFX Media 尝试播放。 */
+    public void setRemoteSource(WebDavConfig remoteSource) {
+        this.remoteSource = remoteSource;
+    }
+
     /**
      * 替换播放队列并从 {@code selected} 开始播放。队列通常与当前可见列表一致，
      * 使上一首/下一首符合用户看到的顺序。
@@ -135,6 +152,13 @@ public final class PlaybackService {
     public void togglePlayPause() {
         Track track = currentTrack.get();
         if (track == null) {
+            return;
+        }
+        if (loading.get()) {
+            // 远程歌曲仍在下载时再次点击视为取消，之后可重新点击开始播放。
+            disposeCurrentEngine();
+            loading.set(false);
+            ended = false;
             return;
         }
         if (ended || engine == null) {
@@ -221,6 +245,7 @@ public final class PlaybackService {
         disposed = true;
         playbackGeneration++;
         playing.set(false);
+        loading.set(false);
         AudioEngine current = engine;
         engine = null;
         if (current != null) {
@@ -315,6 +340,7 @@ public final class PlaybackService {
         currentSeconds.set(0);
         durationSeconds.set(Math.max(0, track.getDurationSeconds()));
         playing.set(false);
+        loading.set(false);
         ended = false;
 
         EngineCallbacks callbacks = new EngineCallbacks(track, generation);
@@ -323,14 +349,17 @@ public final class PlaybackService {
             if (local != null && FlacContentDetector.isFlac(local)) {
                 engine = new FlacAudioEngine(local,
                         Math.max(0, track.getDurationSeconds()), effectiveVolume(), callbacks);
+            } else if (local == null && remoteSource != null && isHttp(track.getLocation())) {
+                engine = new RemoteAudioEngine(remoteSource, track, effectiveVolume(), callbacks);
             } else {
                 if (local == null && "flac".equals(track.formatKey())) {
-                    throw new IOException("远程 FLAC 音频暂不支持播放");
+                    throw new IOException("远程 FLAC 音频需要先配置 WebDAV 音源");
                 }
                 engine = new MediaAudioEngine(track.getLocation(), effectiveVolume(), callbacks);
             }
         } catch (Exception e) {
             playing.set(false);
+            loading.set(false);
             errorHandler.accept(track, "无法播放 " + track.displayTitle() + "：" + friendlyError(e));
         }
     }
@@ -400,6 +429,14 @@ public final class PlaybackService {
                 && track.equals(currentTrack.get());
     }
 
+    private static boolean isHttp(String location) {
+        if (location == null || location.isBlank()) {
+            return false;
+        }
+        String value = location.toLowerCase(java.util.Locale.ROOT);
+        return value.startsWith("http://") || value.startsWith("https://");
+    }
+
     /** 把本地 file URI 解析为路径；远程地址返回 null。 */
     private static Path localPath(Track track) {
         String location = track.getLocation();
@@ -460,6 +497,10 @@ public final class PlaybackService {
             runOnFxThread(() -> {
                 if (isCurrentRequest(track, generation) && seconds > 0) {
                     durationSeconds.set(seconds);
+                    // 远程歌曲没有预先读取标签，播放时补全时长，退出或下次扫描时写入缓存。
+                    if (track.getDurationSeconds() <= 0) {
+                        track.setDurationSeconds(seconds);
+                    }
                 }
             });
         }
@@ -469,6 +510,15 @@ public final class PlaybackService {
             runOnFxThread(() -> {
                 if (isCurrentRequest(track, generation)) {
                     playing.set(value);
+                }
+            });
+        }
+
+        @Override
+        public void onLoading(boolean value) {
+            runOnFxThread(() -> {
+                if (isCurrentRequest(track, generation)) {
+                    loading.set(value);
                 }
             });
         }
@@ -496,6 +546,9 @@ public final class PlaybackService {
             runOnFxThread(() -> {
                 if (isCurrentRequest(track, generation)) {
                     playing.set(false);
+                    // 释放失败的后端，用户再次点击播放时可以重新建立下载或代理。
+                    disposeCurrentEngine();
+                    ended = true;
                     errorHandler.accept(track, "无法播放 " + track.displayTitle() + "：" + message);
                 }
             });

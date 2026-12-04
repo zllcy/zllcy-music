@@ -31,6 +31,10 @@ interface AudioEngine {
 
         void onPlaying(boolean playing);
 
+        /** 远程音频正在建立缓冲时通知加载状态，本地播放不会触发。 */
+        default void onLoading(boolean loading) {
+        }
+
         void onPosition(double seconds);
 
         /** 音频已经真正播放到结尾。 */

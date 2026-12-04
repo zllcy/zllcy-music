@@ -32,8 +32,31 @@ public final class AppPaths {
         return home().resolve("covers");
     }
 
+    /** WebDAV 资料库缓存，与本地缓存分开保存，避免切换来源时互相覆盖。 */
+    public static Path webdavCacheFile() {
+        return home().resolve("webdav-cache.json");
+    }
+
+    /** 从 WebDAV 下载的 LRC 歌词，供歌词解析和占位列表复用。 */
+    public static Path remoteLyricsDirectory() {
+        return home().resolve("remote-lyrics");
+    }
+
+    /** 从 WebDAV 下载的文件夹封面。 */
+    public static Path remoteCoversDirectory() {
+        return home().resolve("remote-covers");
+    }
+
+    /** 远程音频的按需缓存；首次播放后再次播放同一首歌无需重新下载。 */
+    public static Path audioCacheDirectory() {
+        return home().resolve("audio-cache");
+    }
+
     public static void ensureDirectories() throws IOException {
         Files.createDirectories(home());
         Files.createDirectories(coversDirectory());
+        Files.createDirectories(remoteLyricsDirectory());
+        Files.createDirectories(remoteCoversDirectory());
+        Files.createDirectories(audioCacheDirectory());
     }
 }

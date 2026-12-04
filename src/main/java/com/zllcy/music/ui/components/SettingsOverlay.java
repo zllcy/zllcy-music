@@ -3,6 +3,7 @@ package com.zllcy.music.ui.components;
 import com.zllcy.music.config.AppPaths;
 import com.zllcy.music.library.ScanProgress;
 import com.zllcy.music.model.AppTheme;
+import com.zllcy.music.model.SourceType;
 import com.zllcy.music.ui.Icons;
 import com.zllcy.music.ui.UiUtils;
 import javafx.animation.Animation;
@@ -14,9 +15,13 @@ import javafx.beans.property.ObjectProperty;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
+import javafx.scene.control.ContentDisplay;
+import javafx.scene.control.Control;
 import javafx.scene.control.Label;
+import javafx.scene.control.PasswordField;
 import javafx.scene.control.ProgressBar;
 import javafx.scene.control.ScrollPane;
+import javafx.scene.control.TextField;
 import javafx.scene.control.Toggle;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.control.ToggleGroup;
@@ -30,6 +35,7 @@ import javafx.scene.layout.VBox;
 import javafx.util.Duration;
 
 import java.util.Locale;
+import java.util.function.Consumer;
 
 /**
  * 用于设置音乐文件夹、扫描状态、外观和资料库统计的模态设置面板。
@@ -55,12 +61,32 @@ public final class SettingsOverlay extends StackPane {
     private final ToggleButton lightChoice;
     private final ToggleButton darkChoice;
 
+    private final ToggleGroup sourceGroup = new ToggleGroup();
+    private final ToggleButton localSourceChoice;
+    private final ToggleButton webDavSourceChoice;
+    private final TextField webdavUrlField = new TextField();
+    private final TextField webdavUsernameField = new TextField();
+    private final PasswordField webdavPasswordField = new PasswordField();
+    private final TextField webdavRootField = new TextField();
+    private final Button testConnectionButton = new Button("测试连接");
+    private final Button webDavRescanButton = new Button("重新扫描");
+    private final Button saveWebDavButton = new Button("保存并扫描");
+    private final Label webdavStatus = UiUtils.label("", "settings-meta");
+    private VBox localSourceBox;
+    private VBox webDavSourceBox;
+
     private Runnable onChooseFolder = () -> { };
     private Runnable onRescan = () -> { };
     private Runnable onCancelScan = () -> { };
+    private Runnable onTestWebDav = () -> { };
+    private Runnable onSaveWebDav = () -> { };
+    private Consumer<SourceType> onSourceTypeChanged = value -> { };
+    private SourceType sourceType = SourceType.LOCAL;
     private boolean scanning;
     private boolean directoryBlank = true;
     private boolean updatingThemeChoices;
+    private boolean updatingSourceChoice;
+    private boolean webDavBusy;
     private Animation activeAnimation;
 
     public SettingsOverlay(ObjectProperty<AppTheme> theme) {
@@ -100,6 +126,43 @@ public final class SettingsOverlay extends StackPane {
         theme.addListener((obs, oldTheme, newTheme) -> updateThemeChoices());
         updateThemeChoices();
 
+        localSourceChoice = createSourceChoice(SourceType.LOCAL, Icons.Glyph.FOLDER);
+        webDavSourceChoice = createSourceChoice(SourceType.WEBDAV, Icons.Glyph.CLOUD);
+        sourceGroup.selectedToggleProperty().addListener((obs, oldToggle, newToggle) -> {
+            if (updatingSourceChoice) {
+                return;
+            }
+            if (newToggle == null) {
+                setSourceType(sourceType);
+                return;
+            }
+            SourceType selected = (SourceType) newToggle.getUserData();
+            sourceType = selected;
+            updateSourceVisibility();
+            onSourceTypeChanged.accept(selected);
+        });
+
+        for (TextField field : new TextField[]{
+                webdavUrlField, webdavUsernameField, webdavPasswordField, webdavRootField}) {
+            field.getStyleClass().add("settings-input");
+            field.setMaxWidth(Double.MAX_VALUE);
+        }
+        webdavUrlField.setPromptText("https://nas.example.com/dav");
+        webdavRootField.setPromptText("Music/Song");
+        webdavUsernameField.setPromptText("用户名");
+        webdavPasswordField.setPromptText("密码");
+        webdavUrlField.textProperty().addListener((obs, oldValue, newValue) -> updateConfiguredState());
+        webdavStatus.setWrapText(true);
+        webdavStatus.setVisible(false);
+        webdavStatus.setManaged(false);
+
+        testConnectionButton.getStyleClass().add("secondary-button");
+        testConnectionButton.setOnAction(event -> onTestWebDav.run());
+        webDavRescanButton.getStyleClass().add("secondary-button");
+        webDavRescanButton.setOnAction(event -> onRescan.run());
+        saveWebDavButton.getStyleClass().add("primary-button");
+        saveWebDavButton.setOnAction(event -> onSaveWebDav.run());
+
         chooseFolderButton.getStyleClass().add("secondary-button");
         chooseFolderButton.setOnAction(event -> onChooseFolder.run());
         rescanButton.getStyleClass().add("primary-button");
@@ -137,6 +200,7 @@ public final class SettingsOverlay extends StackPane {
         HBox footer = buildFooter();
         card.getChildren().addAll(header, bodyScroll, footer);
         getChildren().add(card);
+        setSourceType(SourceType.LOCAL);
     }
 
     public void setOnChooseFolder(Runnable handler) {
@@ -151,12 +215,79 @@ public final class SettingsOverlay extends StackPane {
         onCancelScan = handler == null ? () -> { } : handler;
     }
 
+    public void setOnTestWebDav(Runnable handler) {
+        onTestWebDav = handler == null ? () -> { } : handler;
+    }
+
+    public void setOnSaveWebDav(Runnable handler) {
+        onSaveWebDav = handler == null ? () -> { } : handler;
+    }
+
+    public void setOnSourceTypeChanged(Consumer<SourceType> handler) {
+        onSourceTypeChanged = handler == null ? value -> { } : handler;
+    }
+
+    public void setSourceType(SourceType type) {
+        SourceType value = type == null ? SourceType.LOCAL : type;
+        sourceType = value;
+        updatingSourceChoice = true;
+        if (value == SourceType.WEBDAV) {
+            webDavSourceChoice.setSelected(true);
+        } else {
+            localSourceChoice.setSelected(true);
+        }
+        updatingSourceChoice = false;
+        updateSourceVisibility();
+    }
+
+    public void setWebDavValues(String url, String username, String password, String root) {
+        webdavUrlField.setText(safe(url));
+        webdavUsernameField.setText(safe(username));
+        webdavPasswordField.setText(password == null ? "" : password);
+        webdavRootField.setText(safe(root));
+        updateConfiguredState();
+    }
+
+    public String getWebDavUrl() {
+        return webdavUrlField.getText() == null ? "" : webdavUrlField.getText().strip();
+    }
+
+    public String getWebDavUsername() {
+        return webdavUsernameField.getText() == null ? "" : webdavUsernameField.getText().strip();
+    }
+
+    public String getWebDavPassword() {
+        return webdavPasswordField.getText() == null ? "" : webdavPasswordField.getText();
+    }
+
+    public String getWebDavRoot() {
+        return webdavRootField.getText() == null ? "" : webdavRootField.getText().strip();
+    }
+
+    public void setWebDavBusy(boolean busy) {
+        webDavBusy = busy;
+        setWebDavFieldsDisabled(busy || scanning);
+        updateSourceControlsDisabled();
+        updateConfiguredState();
+    }
+
+    public void setWebDavStatus(String message, boolean error) {
+        String text = message == null ? "" : message;
+        webdavStatus.setText(text);
+        webdavStatus.getStyleClass().remove("settings-error");
+        if (error) {
+            webdavStatus.getStyleClass().add("settings-error");
+        }
+        webdavStatus.setVisible(!text.isBlank());
+        webdavStatus.setManaged(!text.isBlank());
+    }
+
     public void setDirectory(String directory) {
         directoryBlank = directory == null || directory.isBlank();
         String shown = directoryBlank ? "尚未选择音乐文件夹" : directory;
         directoryLabel.setText(shown);
         UiUtils.installTooltip(directoryLabel, shown);
-        rescanButton.setDisable(directoryBlank || scanning);
+        updateConfiguredState();
     }
 
     public void setStats(int tracks, int lyrics, long totalBytes, long lastScanAt) {
@@ -173,11 +304,13 @@ public final class SettingsOverlay extends StackPane {
         scanBox.setVisible(scanning);
         scanBox.setManaged(scanning);
         chooseFolderButton.setDisable(scanning);
-        rescanButton.setDisable(scanning || directoryBlank);
+        setWebDavFieldsDisabled(scanning || webDavBusy);
+        updateSourceControlsDisabled();
         if (scanning) {
             scanStatus.setText("正在刮削资料库…");
             scanProgress.setProgress(0);
         }
+        updateConfiguredState();
     }
 
     public void updateScanProgress(ScanProgress progress) {
@@ -190,7 +323,9 @@ public final class SettingsOverlay extends StackPane {
                     + (progress.currentFile() == null ? "" : " · " + progress.currentFile()));
         } else {
             scanProgress.setProgress(ProgressBar.INDETERMINATE_PROGRESS);
-            scanStatus.setText("正在读取文件夹…");
+            scanStatus.setText(sourceType == SourceType.WEBDAV
+                    ? "正在读取远程目录…"
+                    : "正在读取文件夹…");
         }
     }
 
@@ -253,9 +388,71 @@ public final class SettingsOverlay extends StackPane {
         return directoryLabel.getText();
     }
 
+    private void updateSourceVisibility() {
+        boolean webDav = sourceType == SourceType.WEBDAV;
+        if (localSourceBox != null) {
+            localSourceBox.setVisible(!webDav);
+            localSourceBox.setManaged(!webDav);
+        }
+        if (webDavSourceBox != null) {
+            webDavSourceBox.setVisible(webDav);
+            webDavSourceBox.setManaged(webDav);
+        }
+        updateConfiguredState();
+    }
+
+    private void updateConfiguredState() {
+        boolean hasWebDavUrl = webdavUrlField.getText() != null
+                && !webdavUrlField.getText().isBlank();
+        boolean configured = sourceType == SourceType.WEBDAV ? hasWebDavUrl : !directoryBlank;
+        boolean busy = scanning || webDavBusy;
+        rescanButton.setDisable(scanning || !configured);
+        testConnectionButton.setDisable(busy || !hasWebDavUrl);
+        webDavRescanButton.setDisable(busy || !hasWebDavUrl);
+        saveWebDavButton.setDisable(busy || !hasWebDavUrl);
+    }
+
+    private void updateSourceControlsDisabled() {
+        boolean disabled = scanning || webDavBusy;
+        localSourceChoice.setDisable(disabled);
+        webDavSourceChoice.setDisable(disabled);
+    }
+
+    private void setWebDavFieldsDisabled(boolean disabled) {
+        webdavUrlField.setDisable(disabled);
+        webdavUsernameField.setDisable(disabled);
+        webdavPasswordField.setDisable(disabled);
+        webdavRootField.setDisable(disabled);
+    }
+
+    private ToggleButton createSourceChoice(SourceType type, Icons.Glyph glyph) {
+        ToggleButton button = new ToggleButton(type.displayName());
+        button.setGraphic(Icons.view(glyph, 15));
+        button.setUserData(type);
+        button.setToggleGroup(sourceGroup);
+        button.getStyleClass().add("theme-choice");
+        button.setMaxWidth(Double.MAX_VALUE);
+        button.setPrefWidth(150);
+        button.setContentDisplay(ContentDisplay.LEFT);
+        button.setGraphicTextGap(8);
+        return button;
+    }
+
+    private VBox labeledField(String label, Control field) {
+        Label fieldLabel = UiUtils.label(label, "settings-field-label");
+        field.setMaxWidth(Double.MAX_VALUE);
+        VBox box = new VBox(4, fieldLabel, field);
+        box.setMinWidth(0);
+        return box;
+    }
+
+    private static String safe(String value) {
+        return value == null ? "" : value;
+    }
+
     private VBox buildHeader() {
         Label title = UiUtils.label("设置", "settings-title");
-        Label subtitle = UiUtils.label("配置本地资料库、刮削和外观", "settings-subtitle");
+        Label subtitle = UiUtils.label("配置音乐来源、刮削和外观", "settings-subtitle");
         VBox titles = new VBox(2, title, subtitle);
         HBox.setHgrow(titles, Priority.ALWAYS);
         Button close = UiUtils.iconButton(Icons.Glyph.CLOSE, 14, 28, "关闭设置");
@@ -272,9 +469,12 @@ public final class SettingsOverlay extends StackPane {
         VBox body = new VBox(19);
         body.setPadding(new Insets(19, 22, 22, 22));
 
-        // 音乐文件夹
-        VBox folderSection = section("音乐文件夹",
-                "扫描此文件夹中的音频文件，读取标签、内嵌封面，并自动配对同名 LRC 歌词。");
+        // 音乐来源
+        VBox sourceSection = section("音乐来源",
+                "从本地文件夹或标准 WebDAV 服务器读取音乐，扫描后统一显示在资料库中。");
+        HBox sourceChoices = new HBox(10, localSourceChoice, webDavSourceChoice);
+        sourceChoices.setAlignment(Pos.CENTER_LEFT);
+
         StackPane folderIcon = new StackPane(Icons.view(Icons.Glyph.FOLDER, 15));
         folderIcon.getStyleClass().add("path-icon");
         folderIcon.setMinSize(30, 30);
@@ -289,7 +489,26 @@ public final class SettingsOverlay extends StackPane {
 
         HBox folderActions = new HBox(9, chooseFolderButton, rescanButton);
         folderActions.setAlignment(Pos.CENTER_LEFT);
-        folderSection.getChildren().addAll(pathBox, folderActions, scanBox);
+        localSourceBox = new VBox(9, pathBox, folderActions);
+        localSourceBox.setAlignment(Pos.CENTER_LEFT);
+
+        VBox urlField = labeledField("服务器地址", webdavUrlField);
+        VBox rootField = labeledField("音乐根目录", webdavRootField);
+        VBox usernameField = labeledField("用户名", webdavUsernameField);
+        VBox passwordField = labeledField("密码", webdavPasswordField);
+        HBox accountRow = new HBox(10, usernameField, passwordField);
+        HBox.setHgrow(usernameField, Priority.ALWAYS);
+        HBox.setHgrow(passwordField, Priority.ALWAYS);
+        HBox webdavActions = new HBox(9, testConnectionButton, webDavRescanButton, saveWebDavButton);
+        webdavActions.setAlignment(Pos.CENTER_LEFT);
+        Label webdavHint = UiUtils.label(
+                "支持 Basic Auth 的标准 WebDAV。若地址会先跳转到登录页，请改用最终服务器地址。",
+                "settings-hint");
+        webdavHint.setWrapText(true);
+        webDavSourceBox = new VBox(9, urlField, rootField, accountRow,
+                webdavActions, webdavStatus, webdavHint);
+
+        sourceSection.getChildren().addAll(sourceChoices, localSourceBox, webDavSourceBox, scanBox);
 
         // 外观
         VBox appearanceSection = section("外观",
@@ -320,7 +539,7 @@ public final class SettingsOverlay extends StackPane {
         formatSection.getChildren().add(hint);
 
         body.getChildren().addAll(
-                folderSection, divider(),
+                sourceSection, divider(),
                 appearanceSection, divider(),
                 statsSection, divider(),
                 formatSection);

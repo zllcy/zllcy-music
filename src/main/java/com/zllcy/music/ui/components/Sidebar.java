@@ -30,16 +30,19 @@ public final class Sidebar extends VBox {
     private final Map<LibraryView, Button> navButtons = new EnumMap<>(LibraryView.class);
     private final Map<LibraryView, Label> countLabels = new EnumMap<>(LibraryView.class);
 
+    private final Label sourceTitle = UiUtils.label("本地音乐", "source-title");
     private final Label sourceSubtitle = UiUtils.label("尚未选择文件夹", "source-subtitle");
     private final Label sourceStatus = UiUtils.label("点击配置音乐文件夹", "source-status");
     private final Label scanGlyph = UiUtils.label("●", "source-dot");
-    private final StackPane folderBadge = new StackPane(Icons.view(Icons.Glyph.FOLDER, 15));
+    private final StackPane sourceBadge = new StackPane(Icons.view(Icons.Glyph.FOLDER, 15));
     private final VBox sourceCard;
 
     private Runnable onOpenSettings = () -> { };
     private String directory = "";
     private long lastScanAt;
     private boolean scanning;
+    private boolean remoteSource;
+    private boolean sourceConfigured;
 
     public Sidebar(ObjectProperty<LibraryView> activeView) {
         this.activeView = activeView;
@@ -62,18 +65,18 @@ public final class Sidebar extends VBox {
         countLabels.get(LibraryView.RECENT).setVisible(false);
         countLabels.get(LibraryView.RECENT).setManaged(false);
 
-        folderBadge.getStyleClass().add("source-folder-badge");
-        folderBadge.setMinSize(30, 30);
-        folderBadge.setPrefSize(30, 30);
-        folderBadge.setMaxSize(30, 30);
+        sourceBadge.getStyleClass().add("source-folder-badge");
+        sourceBadge.setMinSize(30, 30);
+        sourceBadge.setPrefSize(30, 30);
+        sourceBadge.setMaxSize(30, 30);
 
         sourceSubtitle.setMaxWidth(138);
         sourceSubtitle.setEllipsisString("…");
-        VBox titles = new VBox(1, UiUtils.label("本地音乐", "source-title"), sourceSubtitle);
+        VBox titles = new VBox(1, sourceTitle, sourceSubtitle);
         titles.setAlignment(Pos.CENTER_LEFT);
         titles.setMinWidth(0);
         HBox.setHgrow(titles, Priority.ALWAYS);
-        HBox top = new HBox(9, folderBadge, titles, Icons.view(Icons.Glyph.CHEVRON_RIGHT, 13, "source-chevron"));
+        HBox top = new HBox(9, sourceBadge, titles, Icons.view(Icons.Glyph.CHEVRON_RIGHT, 13, "source-chevron"));
         top.setAlignment(Pos.CENTER_LEFT);
 
         HBox status = new HBox(6, scanGlyph, sourceStatus);
@@ -120,7 +123,14 @@ public final class Sidebar extends VBox {
 
     public void setDirectory(String directory) {
         this.directory = directory == null ? "" : directory;
-        if (this.directory.isBlank()) {
+        remoteSource = false;
+        sourceConfigured = !this.directory.isBlank();
+        sourceTitle.setText("本地音乐");
+        sourceBadge.getChildren().setAll(Icons.view(Icons.Glyph.FOLDER, 15));
+        sourceCard.setAccessibleText("管理本地音乐文件夹");
+        UiUtils.installTooltip(sourceCard, "打开设置并管理音乐文件夹");
+
+        if (!sourceConfigured) {
             sourceSubtitle.setText("尚未选择文件夹");
             UiUtils.installTooltip(sourceSubtitle, "尚未选择音乐文件夹");
             updateStatus();
@@ -138,6 +148,30 @@ public final class Sidebar extends VBox {
         updateStatus();
     }
 
+    /**
+     * 切换到 WebDAV 来源。{@code name} 是侧边栏显示的短名称，
+     * {@code location} 是完整地址；传入空地址表示尚未配置。
+     */
+    public void setWebDav(String name, String location) {
+        directory = "";
+        remoteSource = true;
+        sourceConfigured = location != null && !location.isBlank();
+        sourceTitle.setText("WebDAV 音乐");
+        sourceBadge.getChildren().setAll(Icons.view(Icons.Glyph.CLOUD, 15));
+        sourceCard.setAccessibleText("管理 WebDAV 音乐源");
+        UiUtils.installTooltip(sourceCard, "打开设置并管理 WebDAV 音乐源");
+
+        if (!sourceConfigured) {
+            sourceSubtitle.setText("尚未配置");
+            UiUtils.installTooltip(sourceSubtitle, "尚未配置 WebDAV 音乐源");
+        } else {
+            String shown = name == null || name.isBlank() ? "WebDAV" : name;
+            sourceSubtitle.setText(shown);
+            UiUtils.installTooltip(sourceSubtitle, location);
+        }
+        updateStatus();
+    }
+
     public void setLastScanAt(long lastScanAt) {
         this.lastScanAt = lastScanAt;
         updateStatus();
@@ -150,6 +184,10 @@ public final class Sidebar extends VBox {
 
     public void updateScanProgress(ScanProgress progress) {
         if (!scanning || progress == null) {
+            return;
+        }
+        if (progress.total() <= 0) {
+            sourceStatus.setText(remoteSource ? "正在读取远程目录…" : "正在读取文件夹…");
             return;
         }
         sourceStatus.setText("正在刮削 · " + progress.scanned() + "/" + progress.total());
@@ -201,9 +239,9 @@ public final class Sidebar extends VBox {
             sourceStatus.setText("正在刮削资料库…");
             return;
         }
-        if (directory == null || directory.isBlank()) {
+        if (!sourceConfigured) {
             scanGlyph.getStyleClass().add("idle");
-            sourceStatus.setText("点击配置音乐文件夹");
+            sourceStatus.setText(remoteSource ? "点击配置 WebDAV" : "点击配置音乐文件夹");
             return;
         }
         scanGlyph.getStyleClass().add("ready");

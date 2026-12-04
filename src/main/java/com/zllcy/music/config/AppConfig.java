@@ -12,12 +12,26 @@ import java.util.List;
 @JsonIgnoreProperties(ignoreUnknown = true)
 public class AppConfig {
 
+    private String sourceType = "LOCAL";
     private String libraryDirectory = "";
+    private String webdavUrl = "";
+    private String webdavUsername = "";
+    private String webdavPassword = "";
+    private String webdavRoot = "";
     private String theme = "dark";
     private double volume = 0.75;
     private String playbackMode = "SHUFFLE";
     private long lastScanAt;
+    private long webdavLastScanAt;
     private List<String> favoriteLocations = new ArrayList<>();
+
+    public String getSourceType() {
+        return sourceType;
+    }
+
+    public void setSourceType(String sourceType) {
+        this.sourceType = sourceType == null || sourceType.isBlank() ? "LOCAL" : sourceType;
+    }
 
     public String getLibraryDirectory() {
         return libraryDirectory;
@@ -25,6 +39,38 @@ public class AppConfig {
 
     public void setLibraryDirectory(String libraryDirectory) {
         this.libraryDirectory = libraryDirectory == null ? "" : libraryDirectory;
+    }
+
+    public String getWebdavUrl() {
+        return webdavUrl;
+    }
+
+    public void setWebdavUrl(String webdavUrl) {
+        this.webdavUrl = webdavUrl == null ? "" : webdavUrl;
+    }
+
+    public String getWebdavUsername() {
+        return webdavUsername;
+    }
+
+    public void setWebdavUsername(String webdavUsername) {
+        this.webdavUsername = webdavUsername == null ? "" : webdavUsername;
+    }
+
+    public String getWebdavPassword() {
+        return webdavPassword;
+    }
+
+    public void setWebdavPassword(String webdavPassword) {
+        this.webdavPassword = webdavPassword == null ? "" : webdavPassword;
+    }
+
+    public String getWebdavRoot() {
+        return webdavRoot;
+    }
+
+    public void setWebdavRoot(String webdavRoot) {
+        this.webdavRoot = webdavRoot == null ? "" : webdavRoot;
     }
 
     public String getTheme() {
@@ -59,6 +105,14 @@ public class AppConfig {
 
     public void setLastScanAt(long lastScanAt) {
         this.lastScanAt = lastScanAt;
+    }
+
+    public long getWebdavLastScanAt() {
+        return webdavLastScanAt;
+    }
+
+    public void setWebdavLastScanAt(long webdavLastScanAt) {
+        this.webdavLastScanAt = webdavLastScanAt;
     }
 
     public List<String> getFavoriteLocations() {

@@ -30,6 +30,7 @@ public class Track {
     private int discNumber;
     private double durationSeconds;
     private String coverPath;
+    private boolean metadataScanned;
     private String lyricsPath;
     private int lyricLineCount;
     private boolean syncedLyrics;
@@ -135,6 +136,15 @@ public class Track {
 
     public void setCoverPath(String coverPath) {
         this.coverPath = coverPath;
+    }
+
+    /** 是否已经从远程音频标签读取过专辑、时长和内嵌封面；旧缓存没有该标记时视为未读取。 */
+    public boolean isMetadataScanned() {
+        return metadataScanned;
+    }
+
+    public void setMetadataScanned(boolean metadataScanned) {
+        this.metadataScanned = metadataScanned;
     }
 
     public String getLyricsPath() {

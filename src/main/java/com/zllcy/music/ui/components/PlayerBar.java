@@ -103,6 +103,10 @@ public final class PlayerBar extends BorderPane {
         });
         favorites.locations().addListener((SetChangeListener<String>) change -> updateFavoriteState());
         playback.playingProperty().addListener((obs, oldValue, newValue) -> updatePlayState());
+        playback.loadingProperty().addListener((obs, oldValue, newValue) -> {
+            updatePlayState();
+            updateArtistLabel();
+        });
         playback.currentSecondsProperty().addListener((obs, oldValue, newValue) -> updateProgress());
         playback.durationSecondsProperty().addListener((obs, oldValue, newValue) -> updateProgress());
         playback.playbackModeProperty().addListener((obs, oldValue, newValue) -> updatePlaybackModeState());
@@ -184,12 +188,31 @@ public final class PlayerBar extends BorderPane {
         }
         artwork.setArtwork(track);
         titleLabel.setText(track.displayTitle());
-        artistLabel.setText(track.displayArtist());
         UiUtils.installTooltip(titleLabel, track.displayTitle());
+        updateArtistLabel();
+    }
+
+    private void updateArtistLabel() {
+        Track track = playback.getCurrentTrack();
+        if (track == null) {
+            return;
+        }
+        if (playback.isLoading()) {
+            artistLabel.setText("正在缓冲远程音频…");
+            UiUtils.installTooltip(artistLabel, "正在缓冲开头部分，下载会在后台继续");
+            return;
+        }
+        artistLabel.setText(track.displayArtist());
         UiUtils.installTooltip(artistLabel, track.displayArtist());
     }
 
     private void updatePlayState() {
+        if (playback.isLoading()) {
+            playButton.setGraphic(Icons.view(Icons.Glyph.CLOSE, 15));
+            UiUtils.installTooltip(playButton, "取消缓冲");
+            playButton.setAccessibleText("取消缓冲");
+            return;
+        }
         boolean playing = playback.isPlaying();
         playButton.setGraphic(Icons.view(playing ? Icons.Glyph.PAUSE : Icons.Glyph.PLAY, 18));
         UiUtils.installTooltip(playButton, playing ? "暂停" : "播放");

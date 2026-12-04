@@ -368,7 +368,7 @@ $commonArgs = @(
     '--main-jar', $jarName,
     '--main-class', 'com.zllcy.music.Launcher',
     '--icon', $iconPath,
-    '--add-modules', 'java.se,jdk.unsupported'
+    '--add-modules', 'java.se,jdk.unsupported,jdk.httpserver'
 )
 if ($Console) {
     $commonArgs += '--win-console'

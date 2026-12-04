@@ -76,6 +76,7 @@ public final class LibraryPane extends VBox {
     private Runnable onCancelScan = () -> { };
     private String libraryDirectory = "";
     private boolean scanning;
+    private boolean remoteSource;
 
     public LibraryPane(ObservableList<Track> allTracks,
                        ObjectProperty<LibraryView> activeView,
@@ -191,6 +192,8 @@ public final class LibraryPane extends VBox {
         });
         favorites.locations().addListener((SetChangeListener<String>) change -> updatePredicate());
         playback.currentTrackProperty().addListener((obs, oldTrack, newTrack) -> trackList.refresh());
+        // 远程歌曲的时长在首次播放后才补全，刷新列表让时长列立即更新。
+        playback.durationSecondsProperty().addListener((obs, oldValue, newValue) -> trackList.refresh());
 
         widthProperty().addListener((obs, oldValue, newValue) ->
                 showAlbum.set(newValue.doubleValue() >= 560));
@@ -207,6 +210,11 @@ public final class LibraryPane extends VBox {
 
     public void setLibraryDirectory(String directory) {
         libraryDirectory = directory == null ? "" : directory;
+        updatePlaceholder();
+    }
+
+    public void setRemoteSource(boolean remoteSource) {
+        this.remoteSource = remoteSource;
         updatePlaceholder();
     }
 
@@ -321,16 +329,25 @@ public final class LibraryPane extends VBox {
             return;
         }
         if (libraryDirectory.isBlank()) {
-            trackList.setPlaceholder(emptyState(Icons.Glyph.FOLDER,
-                    "让音乐住进资料库",
-                    "选择一个本地音乐文件夹，剩下的元数据、封面和歌词配对都交给 ZLLCY MUSIC。",
-                    "选择音乐文件夹", host::openSettings));
+            if (remoteSource) {
+                trackList.setPlaceholder(emptyState(Icons.Glyph.CLOUD,
+                        "连接你的 WebDAV 音乐库",
+                        "在设置中填写 WebDAV 地址、账号和音乐根目录，就能像本地文件夹一样浏览和播放。",
+                        "配置 WebDAV", host::openSettings));
+            } else {
+                trackList.setPlaceholder(emptyState(Icons.Glyph.FOLDER,
+                        "让音乐住进资料库",
+                        "选择一个本地音乐文件夹，剩下的元数据、封面和歌词配对都交给 ZLLCY MUSIC。",
+                        "选择音乐文件夹", host::openSettings));
+            }
             return;
         }
         if (allTracks.isEmpty()) {
             trackList.setPlaceholder(emptyState(Icons.Glyph.NOTE,
                     "这里还没有音乐",
-                    "支持 MP3、M4A、AAC、WAV、AIFF 等常见格式。确认文件夹后可以重新扫描。",
+                    remoteSource
+                            ? "支持 MP3、M4A、AAC、WAV、AIFF 和 FLAC。确认 WebDAV 路径后可以重新扫描。"
+                            : "支持 MP3、M4A、AAC、WAV、AIFF 等常见格式。确认文件夹后可以重新扫描。",
                     "重新扫描", host::requestScan));
             return;
         }

@@ -1,6 +1,6 @@
 package com.zllcy.music.playback;
 
-import java.io.BufferedInputStream;
+import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
@@ -12,6 +12,10 @@ import java.nio.file.Path;
  * <p>部分文件的后缀与实际内容不一致（例如实际是 MP3 的 .flac 文件）。
  * JavaFX Media 会按内容识别格式，而 FLAC 需要交给单独的 Java Sound 解码器，
  * 因此播放前读取文件头，跳过可能存在的 ID3v2 标签后再查找 {@code fLaC} 标识。</p>
+ *
+ * <p>远程音频边下边播时文件还在增长，文件头可能尚未下载完整；此时
+ * {@link #probe(Path, boolean)} 返回 {@link Probe#UNKNOWN}，由调用方稍后重试，
+ * 避免把尚未到齐的 FLAC 误判成普通格式。</p>
  */
 final class FlacContentDetector {
 
@@ -23,24 +27,62 @@ final class FlacContentDetector {
     }
 
     static boolean isFlac(Path file) {
-        try (InputStream input = new BufferedInputStream(Files.newInputStream(file), 8192)) {
+        return probe(file, true) == Probe.FLAC;
+    }
+
+    static Probe probe(Path file, boolean downloadComplete) {
+        try (InputStream input = Files.newInputStream(file)) {
             byte[] head = input.readNBytes(10);
             int tags = 0;
-            while (tags < MAX_ID3_TAGS && isId3v2(head)) {
-                long tagSize = synchsafeSize(head, 6);
-                long skip = tagSize + ((head[5] & 0x10) != 0 ? 10 : 0);
-                if (skip < 0 || skip > MAX_ID3_TAG_BYTES) {
-                    return false;
+            while (true) {
+                if (head.length >= 4
+                        && head[0] == 'f' && head[1] == 'L' && head[2] == 'a' && head[3] == 'C') {
+                    return Probe.FLAC;
                 }
-                input.skipNBytes(skip);
-                head = input.readNBytes(10);
-                tags++;
+                if (startsWith(head, "ID3") && head.length < 10) {
+                    // ID3 标签头还没下载完整，此时不能提前判成普通格式。
+                    return downloadComplete ? Probe.NOT_FLAC : Probe.UNKNOWN;
+                }
+                if (isId3v2(head)) {
+                    long tagSize = synchsafeSize(head, 6);
+                    long skip = tagSize + ((head[5] & 0x10) != 0 ? 10 : 0);
+                    if (skip < 0 || skip > MAX_ID3_TAG_BYTES) {
+                        return Probe.NOT_FLAC;
+                    }
+                    try {
+                        input.skipNBytes(skip);
+                    } catch (EOFException e) {
+                        return downloadComplete ? Probe.NOT_FLAC : Probe.UNKNOWN;
+                    }
+                    head = input.readNBytes(10);
+                    tags++;
+                    if (tags >= MAX_ID3_TAGS) {
+                        return Probe.NOT_FLAC;
+                    }
+                    continue;
+                }
+                if (head.length >= 4) {
+                    // MP3 帧同步或以其他格式开头，已经可以排除 FLAC。
+                    return Probe.NOT_FLAC;
+                }
+                // 文件还在增长，等更多文件头到齐后再判断。
+                return downloadComplete ? Probe.NOT_FLAC : Probe.UNKNOWN;
             }
-            return head.length >= 4
-                    && head[0] == 'f' && head[1] == 'L' && head[2] == 'a' && head[3] == 'C';
         } catch (IOException | RuntimeException e) {
+            return Probe.UNKNOWN;
+        }
+    }
+
+    private static boolean startsWith(byte[] bytes, String prefix) {
+        if (bytes.length < prefix.length()) {
             return false;
         }
+        for (int i = 0; i < prefix.length(); i++) {
+            if (bytes[i] != (byte) prefix.charAt(i)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static boolean isId3v2(byte[] head) {
@@ -60,5 +102,11 @@ final class FlacContentDetector {
                 | ((long) (head[offset + 1] & 0x7f) << 14)
                 | ((long) (head[offset + 2] & 0x7f) << 7)
                 | (head[offset + 3] & 0x7f);
+    }
+
+    enum Probe {
+        FLAC,
+        NOT_FLAC,
+        UNKNOWN
     }
 }

@@ -34,7 +34,7 @@ final class FlacAudioEngine implements AudioEngine {
     private static final int SEEK_MARGIN_SECONDS = 2;
     private static final long NO_SEEK = -1;
 
-    private final Path source;
+    private final FlacSource inputSource;
     private final double fallbackDurationSeconds;
     private final Listener listener;
     private final Object stateLock = new Object();
@@ -59,7 +59,19 @@ final class FlacAudioEngine implements AudioEngine {
     private Thread reporter;
 
     FlacAudioEngine(Path source, double fallbackDurationSeconds, double volume, Listener listener) {
-        this.source = source;
+        this(() -> new RandomFileInputStream(source.toFile()),
+                fallbackDurationSeconds, volume, listener);
+    }
+
+    /**
+     * 使用自定义输入源，远程 FLAC 可借此读取仍在增长的文件。
+     * {@link FlacSource#open()} 会在每次跳转时重新调用，必须返回新的流。
+     */
+    FlacAudioEngine(FlacSource inputSource,
+                    double fallbackDurationSeconds,
+                    double volume,
+                    Listener listener) {
+        this.inputSource = inputSource;
         this.fallbackDurationSeconds = Math.max(0, fallbackDurationSeconds);
         this.volume = clampVolume(volume);
         this.listener = listener;
@@ -152,7 +164,7 @@ final class FlacAudioEngine implements AudioEngine {
         DecoderState state = null;
         SourceDataLine output = null;
         try {
-            state = open(source);
+            state = open();
             int sourceChannels = state.info.getChannels();
             int sourceBits = state.info.getBitsPerSample();
             int outputChannels = Math.min(2, sourceChannels);
@@ -319,7 +331,7 @@ final class FlacAudioEngine implements AudioEngine {
     private SeekResult performSeek(DecoderState current, SourceDataLine output, double seconds)
             throws IOException {
         current.close();
-        DecoderState state = open(source);
+        DecoderState state = open();
         long targetSample = totalSamples > 0
                 ? Math.min(totalSamples, Math.round(seconds * sampleRate))
                 : Math.max(0, Math.round(seconds * sampleRate));
@@ -334,7 +346,7 @@ final class FlacAudioEngine implements AudioEngine {
             if (!seeked) {
                 // 没有可用的定位信息时退回从头解码，保证跳转结果正确。
                 state.close();
-                state = open(source);
+                state = open();
             }
         }
 
@@ -466,8 +478,8 @@ final class FlacAudioEngine implements AudioEngine {
         }
     }
 
-    private static DecoderState open(Path source) throws IOException {
-        RandomFileInputStream input = new RandomFileInputStream(source.toFile());
+    private DecoderState open() throws IOException {
+        RandomFileInputStream input = inputSource.open();
         try {
             FLACDecoder decoder = new FLACDecoder(input);
             StreamInfo info = null;
@@ -661,6 +673,12 @@ final class FlacAudioEngine implements AudioEngine {
             return "文件内容不是有效的 FLAC 音频";
         }
         return message;
+    }
+
+    /** 为每次打开/跳转创建独立的 FLAC 输入流。 */
+    @FunctionalInterface
+    interface FlacSource {
+        RandomFileInputStream open() throws IOException;
     }
 
     private record DecoderState(RandomFileInputStream input, FLACDecoder decoder, StreamInfo info) {

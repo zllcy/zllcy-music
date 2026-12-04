@@ -6,9 +6,12 @@ import com.zllcy.music.library.FavoritesService;
 import com.zllcy.music.library.LibraryService;
 import com.zllcy.music.library.ScanProgress;
 import com.zllcy.music.library.ScanResult;
+import com.zllcy.music.library.WebDavConfig;
+import com.zllcy.music.library.WebDavLibraryService;
 import com.zllcy.music.model.AppTheme;
 import com.zllcy.music.model.LibraryView;
 import com.zllcy.music.model.PlaybackMode;
+import com.zllcy.music.model.SourceType;
 import com.zllcy.music.model.Track;
 import com.zllcy.music.playback.PlaybackService;
 import com.zllcy.music.ui.components.LibraryPane;
@@ -74,6 +77,7 @@ public final class MainView extends StackPane implements PlayerUiHost {
     private final ConfigService configService;
     private final AppConfig config;
     private final LibraryService libraryService = new LibraryService();
+    private final WebDavLibraryService webDavLibraryService = new WebDavLibraryService();
     private final FavoritesService favorites = new FavoritesService();
     private final PlaybackService playback = new PlaybackService();
     private final ExecutorService ioExecutor = Executors.newVirtualThreadPerTaskExecutor();
@@ -93,12 +97,15 @@ public final class MainView extends StackPane implements PlayerUiHost {
     private final WindowChrome windowChrome;
     private final HBox titleBar;
 
-    private long latestScanAt;
+    private long localLastScanAt;
+    private long webdavLastScanAt;
     private long dataGeneration;
     private long scanGeneration;
     private boolean scanning;
     private AtomicBoolean scanCancelFlag;
     private String loadedDirectory = "";
+    private String loadedSourceKey = "";
+    private SourceType sourceType;
     private boolean initialized;
     private boolean disposed;
     private boolean keyboardInstalled;
@@ -107,7 +114,9 @@ public final class MainView extends StackPane implements PlayerUiHost {
         this.stage = stage;
         this.configService = new ConfigService();
         this.config = configService.load();
-        this.latestScanAt = config.getLastScanAt();
+        this.localLastScanAt = config.getLastScanAt();
+        this.webdavLastScanAt = config.getWebdavLastScanAt();
+        this.sourceType = SourceType.fromConfig(config.getSourceType());
         this.theme = new SimpleObjectProperty<>(AppTheme.fromConfig(config.getTheme()));
         favorites.setAll(config.getFavoriteLocations());
         playback.setInitialState(config.getVolume(), parsePlaybackMode(config.getPlaybackMode()));
@@ -165,6 +174,9 @@ public final class MainView extends StackPane implements PlayerUiHost {
         settingsOverlay.setOnChooseFolder(this::chooseLibraryFolder);
         settingsOverlay.setOnRescan(this::requestScan);
         settingsOverlay.setOnCancelScan(this::cancelScan);
+        settingsOverlay.setOnSourceTypeChanged(this::changeSourceType);
+        settingsOverlay.setOnTestWebDav(this::testWebDavConnection);
+        settingsOverlay.setOnSaveWebDav(this::saveWebDavSettings);
 
         HBox content = new HBox(sidebar, libraryPane, nowPlayingPane);
         content.getStyleClass().add("content-area");
@@ -210,10 +222,8 @@ public final class MainView extends StackPane implements PlayerUiHost {
         saveDebounce.setOnFinished(event -> saveConfigNow());
 
         applyTheme(theme.get());
-        sidebar.setDirectory(config.getLibraryDirectory());
-        libraryPane.setLibraryDirectory(config.getLibraryDirectory());
-        settingsOverlay.setDirectory(config.getLibraryDirectory());
-        sidebar.setLastScanAt(latestScanAt);
+        refreshSourceDisplay();
+        updateRemotePlaybackSource();
         updateSummary();
 
         sceneProperty().addListener((obs, oldScene, newScene) -> {
@@ -228,6 +238,14 @@ public final class MainView extends StackPane implements PlayerUiHost {
             return;
         }
         initialized = true;
+        if (sourceType == SourceType.WEBDAV) {
+            loadWebDavLibrary();
+        } else {
+            loadLocalLibrary();
+        }
+    }
+
+    private void loadLocalLibrary() {
         String directory = config.getLibraryDirectory();
         if (directory.isBlank()) {
             return;
@@ -251,16 +269,40 @@ public final class MainView extends StackPane implements PlayerUiHost {
         ioExecutor.execute(() -> {
             Optional<List<Track>> cached = libraryService.loadCacheFor(directory);
             Platform.runLater(() -> {
-                if (disposed || requestGeneration != dataGeneration) {
+                if (disposed || requestGeneration != dataGeneration || sourceType != SourceType.LOCAL) {
                     return;
                 }
                 if (cached.isPresent()) {
                     tracks.setAll(cached.get());
                     loadedDirectory = root.toString();
-                    sidebar.setLastScanAt(latestScanAt);
+                    sidebar.setLastScanAt(localLastScanAt);
                     updateSummary();
                 } else {
                     beginScan(root);
+                }
+            });
+        });
+    }
+
+    private void loadWebDavLibrary() {
+        WebDavConfig source = currentWebDavConfig();
+        if (source == null) {
+            return;
+        }
+        long requestGeneration = dataGeneration;
+        ioExecutor.execute(() -> {
+            Optional<List<Track>> cached = webDavLibraryService.loadCache(source);
+            Platform.runLater(() -> {
+                if (disposed || requestGeneration != dataGeneration || sourceType != SourceType.WEBDAV) {
+                    return;
+                }
+                if (cached.isPresent()) {
+                    tracks.setAll(cached.get());
+                    loadedSourceKey = source.sourceKey();
+                    sidebar.setLastScanAt(webdavLastScanAt);
+                    updateSummary();
+                } else {
+                    beginWebDavScan();
                 }
             });
         });
@@ -276,6 +318,7 @@ public final class MainView extends StackPane implements PlayerUiHost {
         }
         saveDebounce.stop();
         saveConfigNow();
+        persistWebDavDurations();
         playback.dispose();
         ioExecutor.shutdownNow();
     }
@@ -296,9 +339,11 @@ public final class MainView extends StackPane implements PlayerUiHost {
         }
         List<Track> visible = libraryPane.visibleTracks();
         if (visible.isEmpty()) {
-            if (config.getLibraryDirectory().isBlank()) {
+            if (!isActiveSourceConfigured()) {
                 openSettings();
-                toastHost.showInfo("先选择音乐文件夹，再开始播放");
+                toastHost.showInfo(sourceType == SourceType.WEBDAV
+                        ? "先配置 WebDAV 音乐源，再开始播放"
+                        : "先选择音乐文件夹，再开始播放");
             } else {
                 toastHost.showInfo("资料库里还没有可播放的歌曲");
             }
@@ -319,6 +364,15 @@ public final class MainView extends StackPane implements PlayerUiHost {
     public void requestScan() {
         if (scanning) {
             toastHost.showInfo("扫描正在进行中");
+            return;
+        }
+        if (sourceType == SourceType.WEBDAV) {
+            if (currentWebDavConfig() == null) {
+                openSettings();
+                toastHost.showInfo("请先填写 WebDAV 服务器地址");
+                return;
+            }
+            beginWebDavScan();
             return;
         }
         String directory = config.getLibraryDirectory();
@@ -345,7 +399,11 @@ public final class MainView extends StackPane implements PlayerUiHost {
 
     @Override
     public void openSettings() {
+        settingsOverlay.setSourceType(sourceType);
         settingsOverlay.setDirectory(config.getLibraryDirectory());
+        settingsOverlay.setWebDavValues(config.getWebdavUrl(), config.getWebdavUsername(),
+                config.getWebdavPassword(), config.getWebdavRoot());
+        settingsOverlay.setWebDavStatus("", false);
         updateSettingsStats();
         settingsOverlay.open();
     }
@@ -462,14 +520,22 @@ public final class MainView extends StackPane implements PlayerUiHost {
             return;
         }
 
+        if (sourceType != SourceType.LOCAL) {
+            sourceType = SourceType.LOCAL;
+            config.setSourceType(SourceType.LOCAL.name());
+            loadedSourceKey = "";
+            updateRemotePlaybackSource();
+        }
         dataGeneration++;
         loadedDirectory = "";
-        latestScanAt = 0;
+        localLastScanAt = 0;
         config.setLibraryDirectory(root.toString());
         config.setLastScanAt(0);
         sidebar.setDirectory(root.toString());
         sidebar.setLastScanAt(0);
+        libraryPane.setRemoteSource(false);
         libraryPane.setLibraryDirectory(root.toString());
+        settingsOverlay.setSourceType(SourceType.LOCAL);
         settingsOverlay.setDirectory(root.toString());
         tracks.clear();
         updateSummary();
@@ -492,28 +558,13 @@ public final class MainView extends StackPane implements PlayerUiHost {
 
         sidebar.setDirectory(config.getLibraryDirectory());
         sidebar.setScanning(true);
+        libraryPane.setRemoteSource(false);
         libraryPane.setLibraryDirectory(normalized);
         libraryPane.setScanning(true);
+        settingsOverlay.setSourceType(SourceType.LOCAL);
         settingsOverlay.setScanning(true);
 
-        AtomicLong lastUiUpdate = new AtomicLong(System.nanoTime());
-        Consumer<ScanProgress> progress = scanProgress -> {
-            long now = System.nanoTime();
-            boolean finalUpdate = scanProgress.total() > 0
-                    && scanProgress.scanned() >= scanProgress.total();
-            if (!finalUpdate && now - lastUiUpdate.get() < 70_000_000L) {
-                return;
-            }
-            lastUiUpdate.set(now);
-            Platform.runLater(() -> {
-                if (disposed || generation != scanGeneration) {
-                    return;
-                }
-                sidebar.updateScanProgress(scanProgress);
-                libraryPane.updateScanProgress(scanProgress);
-                settingsOverlay.updateScanProgress(scanProgress);
-            });
-        };
+        Consumer<ScanProgress> progress = createScanProgressConsumer(generation);
 
         Thread.ofVirtual().name("zllcy-library-scan").start(() -> {
             try {
@@ -535,30 +586,126 @@ public final class MainView extends StackPane implements PlayerUiHost {
         scanning = false;
         scanCancelFlag = null;
         loadedDirectory = result.directory();
-        latestScanAt = result.scannedAt();
+        localLastScanAt = result.scannedAt();
         config.setLibraryDirectory(root.toString());
-        config.setLastScanAt(latestScanAt);
+        config.setLastScanAt(localLastScanAt);
         tracks.setAll(result.tracks());
 
         sidebar.setScanning(false);
         sidebar.setDirectory(root.toString());
-        sidebar.setLastScanAt(latestScanAt);
+        sidebar.setLastScanAt(localLastScanAt);
         libraryPane.setScanning(false);
+        libraryPane.setRemoteSource(false);
         libraryPane.setLibraryDirectory(root.toString());
         settingsOverlay.setScanning(false);
+        settingsOverlay.setSourceType(SourceType.LOCAL);
         settingsOverlay.setDirectory(root.toString());
         updateSummary();
         saveConfigNow();
+        showScanSummary(result, false);
+    }
 
+    private Consumer<ScanProgress> createScanProgressConsumer(long generation) {
+        AtomicLong lastUiUpdate = new AtomicLong(System.nanoTime());
+        return scanProgress -> {
+            long now = System.nanoTime();
+            boolean finalUpdate = scanProgress.total() > 0
+                    && scanProgress.scanned() >= scanProgress.total();
+            if (!finalUpdate && now - lastUiUpdate.get() < 70_000_000L) {
+                return;
+            }
+            lastUiUpdate.set(now);
+            Platform.runLater(() -> {
+                if (disposed || generation != scanGeneration) {
+                    return;
+                }
+                sidebar.updateScanProgress(scanProgress);
+                libraryPane.updateScanProgress(scanProgress);
+                settingsOverlay.updateScanProgress(scanProgress);
+            });
+        };
+    }
+
+    private void beginWebDavScan() {
+        if (scanning || disposed) {
+            return;
+        }
+        WebDavConfig source = currentWebDavConfig();
+        if (source == null) {
+            openSettings();
+            toastHost.showInfo("请先填写 WebDAV 服务器地址");
+            return;
+        }
+
+        scanning = true;
+        dataGeneration++;
+        scanCancelFlag = new AtomicBoolean(false);
+        long generation = ++scanGeneration;
+        List<Track> previous = source.sourceKey().equals(loadedSourceKey)
+                ? List.copyOf(tracks)
+                : List.of();
+
+        sidebar.setWebDav(source.displayName(), source.displayLocation());
+        sidebar.setScanning(true);
+        libraryPane.setRemoteSource(true);
+        libraryPane.setLibraryDirectory(source.displayLocation());
+        libraryPane.setScanning(true);
+        settingsOverlay.setSourceType(SourceType.WEBDAV);
+        settingsOverlay.setWebDavValues(source.url(), source.username(), source.password(), source.root());
+        settingsOverlay.setScanning(true);
+        settingsOverlay.setWebDavStatus("正在连接并读取 WebDAV 目录…", false);
+
+        Consumer<ScanProgress> progress = createScanProgressConsumer(generation);
+        Thread.ofVirtual().name("zllcy-webdav-scan").start(() -> {
+            try {
+                ScanResult result = webDavLibraryService.scan(
+                        source, previous, progress, () -> scanCancelFlag.get());
+                Platform.runLater(() -> onWebDavScanSucceeded(generation, source, result));
+            } catch (CancellationException e) {
+                Platform.runLater(() -> onScanCancelled(generation));
+            } catch (Throwable e) {
+                Platform.runLater(() -> onScanFailed(generation, e));
+            }
+        });
+    }
+
+    private void onWebDavScanSucceeded(long generation, WebDavConfig source, ScanResult result) {
+        if (disposed || generation != scanGeneration) {
+            return;
+        }
+        scanning = false;
+        scanCancelFlag = null;
+        loadedSourceKey = source.sourceKey();
+        webdavLastScanAt = result.scannedAt();
+        config.setWebdavLastScanAt(webdavLastScanAt);
+        tracks.setAll(result.tracks());
+
+        sidebar.setScanning(false);
+        sidebar.setWebDav(source.displayName(), source.displayLocation());
+        sidebar.setLastScanAt(webdavLastScanAt);
+        libraryPane.setScanning(false);
+        libraryPane.setRemoteSource(true);
+        libraryPane.setLibraryDirectory(source.displayLocation());
+        settingsOverlay.setScanning(false);
+        settingsOverlay.setSourceType(SourceType.WEBDAV);
+        settingsOverlay.setWebDavStatus(result.tracks().isEmpty()
+                ? "连接成功，但目录中没有找到音频文件"
+                : "扫描完成 · " + result.tracks().size() + " 首歌曲", false);
+        updateSummary();
+        saveConfigNow();
+        showScanSummary(result, true);
+    }
+
+    private void showScanSummary(ScanResult result, boolean remote) {
         for (String warning : result.warnings()) {
-            System.err.println("[library] " + warning);
+            System.err.println(remote ? "[webdav] " + warning : "[library] " + warning);
         }
         if (result.tracks().isEmpty()) {
             toastHost.showInfo("扫描完成，没有找到音乐文件");
             return;
         }
         int lyricCount = result.lyricCount();
-        String suffix = result.failed() > 0 ? "，另有 " + result.failed() + " 个文件未能读取" : "";
+        String suffix = result.failed() > 0 ? "，另有 " + result.failed() + " 项未能读取" : "";
         toastHost.showSuccess("刮削完成 · " + result.tracks().size() + " 首歌曲，"
                 + lyricCount + " 首带歌词" + suffix);
     }
@@ -588,12 +735,10 @@ public final class MainView extends StackPane implements PlayerUiHost {
 
     private void resetScanUi() {
         sidebar.setScanning(false);
-        sidebar.setDirectory(config.getLibraryDirectory());
-        sidebar.setLastScanAt(latestScanAt);
         libraryPane.setScanning(false);
-        libraryPane.setLibraryDirectory(config.getLibraryDirectory());
         settingsOverlay.setScanning(false);
-        settingsOverlay.setDirectory(config.getLibraryDirectory());
+        settingsOverlay.setWebDavStatus("", false);
+        refreshSourceDisplay();
         updateSummary();
     }
 
@@ -607,6 +752,183 @@ public final class MainView extends StackPane implements PlayerUiHost {
         }
     }
 
+    private void changeSourceType(SourceType type) {
+        if (type == null || type == sourceType) {
+            return;
+        }
+        if (scanning) {
+            settingsOverlay.setSourceType(sourceType);
+            toastHost.showInfo("请等待扫描结束或先取消扫描");
+            return;
+        }
+
+        sourceType = type;
+        config.setSourceType(type.name());
+        dataGeneration++;
+        loadedDirectory = "";
+        loadedSourceKey = "";
+        tracks.clear();
+        updateSummary();
+        updateRemotePlaybackSource();
+        refreshSourceDisplay();
+        scheduleConfigSave();
+
+        if (type == SourceType.WEBDAV) {
+            if (currentWebDavConfig() == null) {
+                settingsOverlay.setWebDavStatus("填写服务器地址后点击“保存并扫描”", false);
+                return;
+            }
+            loadWebDavLibrary();
+        } else {
+            loadLocalLibrary();
+        }
+    }
+
+    private void testWebDavConnection() {
+        WebDavConfig source = webDavConfigFromFields();
+        if (source == null) {
+            settingsOverlay.setWebDavStatus("请先填写服务器地址", true);
+            return;
+        }
+        settingsOverlay.setWebDavBusy(true);
+        settingsOverlay.setWebDavStatus("正在连接 WebDAV…", false);
+        Thread.ofVirtual().name("zllcy-webdav-test").start(() -> {
+            try {
+                int count = webDavLibraryService.testConnection(source);
+                Platform.runLater(() -> {
+                    if (disposed) {
+                        return;
+                    }
+                    settingsOverlay.setWebDavBusy(false);
+                    settingsOverlay.setWebDavStatus("连接成功 · 根目录下有 " + count + " 个条目", false);
+                    toastHost.showSuccess("WebDAV 连接成功");
+                });
+            } catch (Throwable e) {
+                Platform.runLater(() -> {
+                    if (disposed) {
+                        return;
+                    }
+                    String message = friendlyMessage(e);
+                    settingsOverlay.setWebDavBusy(false);
+                    settingsOverlay.setWebDavStatus("连接失败：" + message, true);
+                    toastHost.showError("WebDAV 连接失败：" + message);
+                });
+            }
+        });
+    }
+
+    private void saveWebDavSettings() {
+        if (scanning) {
+            toastHost.showInfo("扫描正在进行中");
+            return;
+        }
+        WebDavConfig source = webDavConfigFromFields();
+        if (source == null) {
+            settingsOverlay.setWebDavStatus("请先填写服务器地址", true);
+            return;
+        }
+        settingsOverlay.setWebDavBusy(true);
+        settingsOverlay.setWebDavStatus("正在验证连接…", false);
+        Thread.ofVirtual().name("zllcy-webdav-save").start(() -> {
+            try {
+                int count = webDavLibraryService.testConnection(source);
+                Platform.runLater(() -> {
+                    if (disposed) {
+                        return;
+                    }
+                    settingsOverlay.setWebDavBusy(false);
+                    config.setWebdavUrl(source.url());
+                    config.setWebdavUsername(source.username());
+                    config.setWebdavPassword(source.password());
+                    config.setWebdavRoot(source.root());
+                    config.setSourceType(SourceType.WEBDAV.name());
+                    sourceType = SourceType.WEBDAV;
+                    loadedSourceKey = "";
+                    dataGeneration++;
+                    tracks.clear();
+                    updateRemotePlaybackSource();
+                    refreshSourceDisplay();
+                    settingsOverlay.setWebDavValues(source.url(), source.username(),
+                            source.password(), source.root());
+                    settingsOverlay.setSourceType(SourceType.WEBDAV);
+                    settingsOverlay.setWebDavStatus("连接成功 · 根目录下有 " + count + " 个条目", false);
+                    updateSummary();
+                    saveConfigNow();
+                    beginWebDavScan();
+                });
+            } catch (Throwable e) {
+                Platform.runLater(() -> {
+                    if (disposed) {
+                        return;
+                    }
+                    String message = friendlyMessage(e);
+                    settingsOverlay.setWebDavBusy(false);
+                    settingsOverlay.setWebDavStatus("连接失败：" + message, true);
+                    toastHost.showError("WebDAV 连接失败：" + message);
+                });
+            }
+        });
+    }
+
+    private WebDavConfig webDavConfigFromFields() {
+        String url = settingsOverlay.getWebDavUrl();
+        if (url.isBlank()) {
+            return null;
+        }
+        return new WebDavConfig(url, settingsOverlay.getWebDavUsername(),
+                settingsOverlay.getWebDavPassword(), settingsOverlay.getWebDavRoot());
+    }
+
+    private WebDavConfig currentWebDavConfig() {
+        String url = config.getWebdavUrl();
+        if (url == null || url.isBlank()) {
+            return null;
+        }
+        return new WebDavConfig(url, config.getWebdavUsername(),
+                config.getWebdavPassword(), config.getWebdavRoot());
+    }
+
+    private void updateRemotePlaybackSource() {
+        playback.setRemoteSource(sourceType == SourceType.WEBDAV ? currentWebDavConfig() : null);
+    }
+
+    private boolean isActiveSourceConfigured() {
+        return sourceType == SourceType.WEBDAV
+                ? currentWebDavConfig() != null
+                : !config.getLibraryDirectory().isBlank();
+    }
+
+    private long activeLastScanAt() {
+        return sourceType == SourceType.WEBDAV ? webdavLastScanAt : localLastScanAt;
+    }
+
+    private void refreshSourceDisplay() {
+        if (sourceType == SourceType.WEBDAV) {
+            WebDavConfig source = currentWebDavConfig();
+            String name = source == null ? "" : source.displayName();
+            String location = source == null ? "" : source.displayLocation();
+            sidebar.setWebDav(name, location);
+            libraryPane.setRemoteSource(true);
+            libraryPane.setLibraryDirectory(location);
+            settingsOverlay.setSourceType(SourceType.WEBDAV);
+            settingsOverlay.setDirectory(config.getLibraryDirectory());
+        } else {
+            sidebar.setDirectory(config.getLibraryDirectory());
+            libraryPane.setRemoteSource(false);
+            libraryPane.setLibraryDirectory(config.getLibraryDirectory());
+            settingsOverlay.setSourceType(SourceType.LOCAL);
+            settingsOverlay.setDirectory(config.getLibraryDirectory());
+        }
+        sidebar.setLastScanAt(activeLastScanAt());
+    }
+
+    private static String friendlyMessage(Throwable error) {
+        String message = error == null ? null : error.getMessage();
+        return message == null || message.isBlank()
+                ? (error == null ? "未知错误" : error.getClass().getSimpleName())
+                : message;
+    }
+
     private void updateSummary() {
         int lyricCount = (int) tracks.stream().filter(Track::hasLyrics).count();
         int favoriteCount = (int) tracks.stream().filter(favorites::isFavorite).count();
@@ -617,7 +939,7 @@ public final class MainView extends StackPane implements PlayerUiHost {
     private void updateSettingsStats() {
         long bytes = tracks.stream().mapToLong(Track::getFileSize).sum();
         int lyricCount = (int) tracks.stream().filter(Track::hasLyrics).count();
-        settingsOverlay.setStats(tracks.size(), lyricCount, bytes, latestScanAt);
+        settingsOverlay.setStats(tracks.size(), lyricCount, bytes, activeLastScanAt());
     }
 
     private void scheduleConfigSave() {
@@ -627,12 +949,30 @@ public final class MainView extends StackPane implements PlayerUiHost {
         saveDebounce.playFromStart();
     }
 
+    /** 退出时把播放过程中学到的远程歌曲时长写回缓存，下次打开列表即可显示。 */
+    private void persistWebDavDurations() {
+        if (scanning || sourceType != SourceType.WEBDAV || loadedSourceKey.isBlank() || tracks.isEmpty()) {
+            return;
+        }
+        WebDavConfig source = currentWebDavConfig();
+        if (source == null || !source.sourceKey().equals(loadedSourceKey)) {
+            return;
+        }
+        try {
+            webDavLibraryService.saveCache(source, webdavLastScanAt, List.copyOf(tracks));
+        } catch (Exception e) {
+            System.err.println("Cannot persist WebDAV library cache: " + e.getMessage());
+        }
+    }
+
     private void saveConfigNow() {
         config.setTheme(theme.get().cssClass());
         config.setVolume(playback.volumeProperty().get());
         PlaybackMode mode = playback.getPlaybackMode();
         config.setPlaybackMode((mode == null ? PlaybackMode.SHUFFLE : mode).name());
-        config.setLastScanAt(latestScanAt);
+        config.setSourceType(sourceType.name());
+        config.setLastScanAt(localLastScanAt);
+        config.setWebdavLastScanAt(webdavLastScanAt);
         config.setFavoriteLocations(favorites.snapshot());
         configService.save(config);
     }
