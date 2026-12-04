@@ -11,18 +11,13 @@
     -fx-faint-focus-color: transparent;
 }
 
-.window-root {
-    -fx-background-color: transparent;
-    -fx-padding: 18;
-}
-
-.window-root.maximized {
-    -fx-padding: 0;
+/* 原生标题栏的配色由 WindowAppearance 通过 Windows DWM 设置。 */
+.app-root {
+    -fx-background-color: -fx-window-bg;
 }
 
 .theme-dark {
     -fx-window-bg: #161319;
-    -fx-titlebar-bg: #17141B;
     -fx-sidebar-bg: #131117;
     -fx-content-bg: #1B181F;
     -fx-now-playing-bg: #18151C;
@@ -55,7 +50,6 @@
 
 .theme-light {
     -fx-window-bg: #F7F5F8;
-    -fx-titlebar-bg: #F8F6F9;
     -fx-sidebar-bg: #F0EDF3;
     -fx-content-bg: #FCFBFD;
     -fx-now-playing-bg: #F7F4F8;
@@ -86,21 +80,6 @@
     -fx-wave-inactive: #B0A3BA;
 }
 
-.window-backdrop {
-    -fx-background-color: -fx-window-bg;
-    -fx-background-radius: 18;
-    -fx-effect: dropshadow(gaussian, -fx-shadow-color, 30, 0.16, 0, 9);
-}
-
-.window-root.maximized .window-backdrop {
-    -fx-background-radius: 0;
-    -fx-effect: null;
-}
-
-.window-surface {
-    -fx-background-color: transparent;
-}
-
 .app-layout {
     -fx-background-color: -fx-window-bg;
 }
@@ -117,76 +96,7 @@
     -fx-fill: -fx-text-secondary;
 }
 
-/* ============================== 窗口标题栏 ============================== */
-
-.title-bar {
-    -fx-background-color: -fx-titlebar-bg;
-    -fx-border-color: transparent transparent -fx-border transparent;
-    -fx-border-width: 0 0 1 0;
-}
-
-.title-bar .label {
-    -fx-text-fill: -fx-text-secondary;
-}
-
-.app-title {
-    -fx-font-size: 12.5px;
-    -fx-font-weight: bold;
-    -fx-text-fill: -fx-text-primary;
-}
-
-.app-subtitle {
-    -fx-font-size: 9px;
-    -fx-text-fill: -fx-text-tertiary;
-}
-
-.window-controls {
-    -fx-padding: 0;
-    -fx-spacing: 0;
-}
-
-.window-caption {
-    -fx-background-color: transparent;
-    -fx-background-insets: 0;
-    -fx-background-radius: 0;
-    -fx-border-color: transparent;
-    -fx-border-width: 0;
-    -fx-padding: 0;
-    -fx-cursor: hand;
-}
-
-.window-caption:hover {
-    -fx-background-color: -fx-hover;
-}
-
-.window-caption:pressed {
-    -fx-background-color: -fx-pressed;
-}
-
-.window-caption .window-caption-glyph {
-    -fx-fill: transparent;
-    -fx-stroke: -fx-text-secondary;
-    -fx-stroke-width: 1.1;
-    -fx-stroke-line-cap: round;
-    -fx-stroke-line-join: round;
-}
-
-.window-caption:hover .window-caption-glyph {
-    -fx-stroke: -fx-text-primary;
-}
-
-.window-caption.close:hover {
-    -fx-background-color: #C42B1C;
-}
-
-.window-caption.close:pressed {
-    -fx-background-color: #B02A1C;
-}
-
-.window-caption.close:hover .window-caption-glyph,
-.window-caption.close:pressed .window-caption-glyph {
-    -fx-stroke: white;
-}
+/* ============================== 通用图标按钮 ============================== */
 
 .icon-button {
     -fx-background-color: transparent;
@@ -214,10 +124,6 @@
 
 .icon-button:disabled {
     -fx-opacity: 0.4;
-}
-
-.title-action .svg-icon {
-    -fx-fill: -fx-text-secondary;
 }
 
 /* 主题切换 */

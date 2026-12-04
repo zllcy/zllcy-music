@@ -30,13 +30,11 @@ import javafx.collections.FXCollections;
 import javafx.collections.ListChangeListener;
 import javafx.collections.ObservableList;
 import javafx.collections.SetChangeListener;
-import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.Scene;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonBase;
-import javafx.scene.control.Label;
 import javafx.scene.control.Slider;
 import javafx.scene.control.TextInputControl;
 import javafx.scene.input.KeyCode;
@@ -44,10 +42,7 @@ import javafx.scene.input.KeyEvent;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
-import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
-import javafx.scene.layout.VBox;
-import javafx.scene.shape.Rectangle;
 import javafx.stage.DirectoryChooser;
 import javafx.stage.Stage;
 import javafx.util.Duration;
@@ -66,7 +61,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 
 /**
- * 应用外壳：Apple Music 风格的三栏布局、窗口装饰、播放编排、扫描与配置持久化。
+ * 应用外壳：Apple Music 风格的三栏布局、播放编排、扫描与配置持久化。
  */
 public final class MainView extends StackPane implements PlayerUiHost {
 
@@ -85,8 +80,6 @@ public final class MainView extends StackPane implements PlayerUiHost {
     private final ObjectProperty<LibraryView> activeView = new SimpleObjectProperty<>(LibraryView.ALL);
     private final ObjectProperty<AppTheme> theme;
     private final PauseTransition saveDebounce = new PauseTransition(Duration.millis(420));
-    private final Rectangle surfaceClip = new Rectangle();
-    private final StackPane surface = new StackPane();
     private final ToastHost toastHost = new ToastHost();
 
     private final Sidebar sidebar;
@@ -94,8 +87,6 @@ public final class MainView extends StackPane implements PlayerUiHost {
     private final NowPlayingPane nowPlayingPane;
     private final PlayerBar playerBar;
     private final SettingsOverlay settingsOverlay;
-    private final WindowChrome windowChrome;
-    private final HBox titleBar;
 
     private long localLastScanAt;
     private long webdavLastScanAt;
@@ -121,51 +112,17 @@ public final class MainView extends StackPane implements PlayerUiHost {
         favorites.setAll(config.getFavoriteLocations());
         playback.setInitialState(config.getVolume(), parsePlaybackMode(config.getPlaybackMode()));
 
-        getStyleClass().addAll("window-root", themeClass(theme.get()));
-
-        Region backdrop = new Region();
-        backdrop.getStyleClass().add("window-backdrop");
-        surface.getStyleClass().add("window-surface");
-        surfaceClip.widthProperty().bind(surface.widthProperty());
-        surfaceClip.heightProperty().bind(surface.heightProperty());
-        surface.setClip(surfaceClip);
-        getChildren().addAll(backdrop, surface);
-        getStyleClass().addListener((ListChangeListener<String>) change -> updateSurfaceClip());
-        updateSurfaceClip();
-
-        titleBar = new HBox(13);
-        titleBar.getStyleClass().add("title-bar");
-        titleBar.setAlignment(Pos.CENTER_LEFT);
-        titleBar.setPadding(new Insets(0, 0, 0, 16));
-        titleBar.setMinHeight(52);
-        titleBar.setPrefHeight(52);
-        titleBar.setMaxHeight(52);
-        windowChrome = new WindowChrome(stage, this, titleBar);
-
-        HBox windowControls = windowChrome.createWindowControls();
-        Label appTitle = UiUtils.label("ZLLCY MUSIC", "app-title");
-        Label appSubtitle = UiUtils.label("音乐资料库", "app-subtitle");
-        VBox brandText = new VBox(0, appTitle, appSubtitle);
-        brandText.setAlignment(Pos.CENTER_LEFT);
-        HBox brand = new HBox(9, AppBrand.logoView(26), brandText);
-        brand.setAlignment(Pos.CENTER_LEFT);
+        getStyleClass().addAll("app-root", themeClass(theme.get()));
 
         ThemeToggle themeToggle = new ThemeToggle(theme, this::toggleTheme);
         Button settingsButton = UiUtils.iconButton(Icons.Glyph.SETTINGS, 16, 30, "设置");
-        settingsButton.getStyleClass().add("title-action");
         settingsButton.setOnAction(event -> openSettings());
-
-        titleBar.getChildren().addAll(
-                brand,
-                UiUtils.spacer(),
-                themeToggle,
-                settingsButton,
-                windowControls);
 
         sidebar = new Sidebar(activeView);
         sidebar.setOnOpenSettings(this::openSettings);
         libraryPane = new LibraryPane(tracks, activeView, playback, this, favorites);
         libraryPane.setMinWidth(300);
+        libraryPane.setHeaderActions(themeToggle, settingsButton);
         libraryPane.setOnCancelScan(this::cancelScan);
         nowPlayingPane = new NowPlayingPane(playback, ioExecutor);
         playerBar = new PlayerBar(playback, favorites);
@@ -190,10 +147,9 @@ public final class MainView extends StackPane implements PlayerUiHost {
 
         BorderPane appLayout = new BorderPane();
         appLayout.getStyleClass().add("app-layout");
-        appLayout.setTop(titleBar);
         appLayout.setCenter(content);
         appLayout.setBottom(playerDock);
-        surface.getChildren().addAll(appLayout, settingsOverlay, toastHost);
+        getChildren().addAll(appLayout, settingsOverlay, toastHost);
 
         playback.setErrorHandler((track, message) -> toastHost.showError(message));
         theme.addListener((obs, oldTheme, newTheme) -> {
@@ -231,6 +187,11 @@ public final class MainView extends StackPane implements PlayerUiHost {
                 installKeyboardShortcuts(newScene);
             }
         });
+    }
+
+    /** 供应用入口同步系统标题栏的配色。 */
+    public ObjectProperty<AppTheme> themeProperty() {
+        return theme;
     }
 
     public void initialize() {
@@ -975,13 +936,6 @@ public final class MainView extends StackPane implements PlayerUiHost {
         config.setWebdavLastScanAt(webdavLastScanAt);
         config.setFavoriteLocations(favorites.snapshot());
         configService.save(config);
-    }
-
-    private void updateSurfaceClip() {
-        boolean maximized = getStyleClass().contains("maximized");
-        double arc = maximized ? 0 : 36;
-        surfaceClip.setArcWidth(arc);
-        surfaceClip.setArcHeight(arc);
     }
 
     private static PlaybackMode parsePlaybackMode(String value) {

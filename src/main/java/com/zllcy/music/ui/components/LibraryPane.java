@@ -18,6 +18,7 @@ import javafx.collections.transformation.FilteredList;
 import javafx.collections.transformation.SortedList;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
+import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
@@ -64,6 +65,7 @@ public final class LibraryPane extends VBox {
     private final SearchField searchField = new SearchField("搜索歌曲、歌手或专辑");
     private final ListView<Track> trackList = new ListView<>();
     private final Button scanButton = new Button("扫描");
+    private final HBox headerActions = new HBox(8);
     private final HBox albumHeader;
 
     private final HBox scanBanner;
@@ -137,7 +139,8 @@ public final class LibraryPane extends VBox {
         VBox titles = new VBox(2, titleLabel, subtitleLabel);
         titles.setMinWidth(0);
         HBox.setHgrow(titles, Priority.ALWAYS);
-        HBox titleRow = new HBox(14, titles, scanButton);
+        headerActions.setAlignment(Pos.CENTER_RIGHT);
+        HBox titleRow = new HBox(14, titles, headerActions, scanButton);
         titleRow.setAlignment(Pos.CENTER_LEFT);
 
         VBox header = new VBox(12, titleRow, toolbar);
@@ -206,6 +209,11 @@ public final class LibraryPane extends VBox {
 
     public void setOnCancelScan(Runnable handler) {
         onCancelScan = handler == null ? () -> { } : handler;
+    }
+
+    /** 把主题切换、设置等全局操作放入列表标题行，替代旧的无边框标题栏。 */
+    public void setHeaderActions(Node... actions) {
+        headerActions.getChildren().setAll(actions);
     }
 
     public void setLibraryDirectory(String directory) {

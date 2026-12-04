@@ -2,17 +2,18 @@ package com.zllcy.music;
 
 import com.zllcy.music.ui.AppBrand;
 import com.zllcy.music.ui.MainView;
+import com.zllcy.music.ui.WindowAppearance;
 import javafx.application.Application;
+import javafx.application.Platform;
 import javafx.geometry.Rectangle2D;
 import javafx.scene.Scene;
-import javafx.scene.paint.Color;
 import javafx.stage.Screen;
 import javafx.stage.Stage;
 import javafx.stage.StageStyle;
 
 import java.net.URL;
 
-/** JavaFX 应用入口。窗口采用无系统装饰，由界面自身绘制圆角。 */
+/** JavaFX 应用入口。使用系统原生标题栏和窗口控制，保证移动、缩放和最大化流畅。 */
 public final class MusicApp extends Application {
 
     private static final double MIN_WIDTH = 1040;
@@ -22,7 +23,7 @@ public final class MusicApp extends Application {
 
     @Override
     public void start(Stage stage) {
-        stage.initStyle(StageStyle.TRANSPARENT);
+        stage.initStyle(StageStyle.DECORATED);
         stage.setTitle("ZLLCY MUSIC");
         AppBrand.installStageIcons(stage);
 
@@ -35,7 +36,6 @@ public final class MusicApp extends Application {
 
         mainView = new MainView(stage);
         Scene scene = new Scene(mainView, width, height);
-        scene.setFill(Color.TRANSPARENT);
         URL stylesheet = MusicApp.class.getResource("/com/zllcy/music/styles/app.css");
         if (stylesheet != null) {
             scene.getStylesheets().add(stylesheet.toExternalForm());
@@ -51,7 +51,15 @@ public final class MusicApp extends Application {
                 mainView.shutdown();
             }
         });
+        mainView.themeProperty().addListener((obs, oldTheme, newTheme) -> {
+            if (newTheme != null) {
+                WindowAppearance.apply(newTheme);
+            }
+        });
         stage.show();
+        WindowAppearance.apply(mainView.themeProperty().get());
+        // 首次显示后窗口句柄可能稍晚才可枚举，再补一次即可。
+        Platform.runLater(() -> WindowAppearance.apply(mainView.themeProperty().get()));
         mainView.initialize();
     }
 

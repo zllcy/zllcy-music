@@ -16,7 +16,7 @@
   <img alt="Platform Windows" src="https://img.shields.io/badge/Platform-Windows-0078D4?style=flat-square&logo=windows&logoColor=white">
 </p>
 
-界面参考 Apple Music 的三栏布局，采用圆角无边框窗口；支持本地曲库扫描与元数据刮削，也可以直接连接标准 WebDAV 服务器读取 NAS 或 OpenList 中的音乐。远程歌曲边下边播，无需等待整首缓存完成；专辑、时长、内嵌封面和同名 LRC 会自动刮削并缓存，主题可即时切换。
+界面参考 Apple Music 的三栏布局，使用 Windows 原生标题栏以获得流畅的最小化、最大化和窗口缩放，标题栏配色会跟随浅色 / 深色主题；支持本地曲库扫描与元数据刮削，也可以直接连接标准 WebDAV 服务器读取 NAS 或 OpenList 中的音乐。远程歌曲边下边播，无需等待整首缓存完成；专辑、时长、内嵌封面和同名 LRC 会自动刮削并缓存，主题可即时切换。
 
 ## 界面预览
 
@@ -35,7 +35,7 @@
 - **LRC 歌词同步**：按「同目录 + 同名」自动配对歌词，本地和 WebDAV 均支持；支持一行多个时间戳、`[offset:]` 偏移和逐字时间标签，播放时自动滚动并高亮当前行。
 - **我喜欢的**：播放时点击底部播放栏右侧的爱心按钮即可收藏或取消收藏；侧栏「我喜欢的」集中展示收藏歌曲，重新刮削资料库后收藏仍会保留。
 - **三种播放模式**：底部播放栏用一个按钮在随机播放、循环播放、单曲循环之间切换，默认随机播放；当前模式会自动保存。
-- **Apple 风格界面**：三栏布局、圆角无边框窗口，浅色 / 深色主题一键切换；主题和音量会自动保存。
+- **Apple 风格界面**：三栏布局、系统原生标题栏，标题栏和窗口边框会跟随浅色 / 深色主题；主题和音量会自动保存。
 - **多格式播放**：MP3、M4A、M4B、AAC、WAV、AIFF 直接播放；本地 FLAC 由内置解码器直接输出 PCM（支持 16/24-bit），不生成转码缓存，也不会额外占用磁盘空间。
 - **Windows 便携包**：提供 jpackage 打包脚本，一条命令生成内置 Java 运行时的免安装 exe、ZIP 和可选安装包。
 
@@ -191,6 +191,8 @@ powershell -ExecutionPolicy Bypass -File package\package-windows.ps1 -Installer
   （LGPL 2.1 / Apache 2.0），无需安装系统解码器。
 - 后续如需支持 SMB 等其他来源，可以产出相同的 `Track` 列表，并在播放层复用
   `RemoteAudioEngine` 的边下边播与缓存思路。
+- `WindowAppearance` 通过 JNA 调用 Windows DWM，让系统标题栏、标题文字和窗口边框
+  跟随应用主题；不支持这些属性的旧版 Windows 会静默保留系统默认外观。
 - 界面样式集中在 `src/main/resources/com/zllcy/music/styles/app.css`，浅色/深色变量分别定义在
   `.theme-light` 和 `.theme-dark` 下，新增界面时沿用 CSS 变量即可自动适配两套主题。
 
