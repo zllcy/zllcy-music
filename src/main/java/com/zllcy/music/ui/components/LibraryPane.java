@@ -310,8 +310,7 @@ public final class LibraryPane extends VBox {
                 || view == LibraryView.NO_LYRICS) {
             countLabel.setText("共 " + sortedTracks.size() + " 首歌曲");
         } else {
-            int lyricCount = (int) allTracks.stream().filter(Track::hasLyrics).count();
-            countLabel.setText("共 " + allTracks.size() + " 首歌曲 · " + lyricCount + " 首带歌词");
+            countLabel.setText("共 " + allTracks.size() + " 首歌曲");
         }
     }
 
@@ -509,6 +508,8 @@ public final class LibraryPane extends VBox {
 
             titleLabel.getStyleClass().add("track-title");
             artistLabel.getStyleClass().add("track-artist");
+            titleLabel.setMinWidth(0);
+            artistLabel.setMinWidth(0);
             titleLabel.setMaxWidth(Double.MAX_VALUE);
             artistLabel.setMaxWidth(Double.MAX_VALUE);
             titleLabel.setEllipsisString("…");
@@ -544,6 +545,8 @@ public final class LibraryPane extends VBox {
             row.getStyleClass().add("track-row");
             row.setAlignment(Pos.CENTER_LEFT);
             row.setPadding(new Insets(0, 10, 0, 10));
+            // 行宽跟随列表单元格，长标题只在标题列内省略，避免出现横向滚动条。
+            row.prefWidthProperty().bind(widthProperty());
 
             Tooltip.install(titleLabel, titleTooltip);
             Tooltip.install(artistLabel, artistTooltip);
