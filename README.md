@@ -5,8 +5,8 @@
 <h1 align="center">ZLLCY MUSIC</h1>
 
 <p align="center">
-  使用 JavaFX 21 编写的本地音乐播放器<br>
-  本地曲库刮削 · LRC 歌词同步 · 浅色 / 深色主题
+  使用 JavaFX 21 编写的桌面音乐播放器<br>
+  本地 / WebDAV 曲库 · 远程流式播放 · LRC 歌词同步 · 浅色 / 深色主题
 </p>
 
 <p align="center">
@@ -16,7 +16,7 @@
   <img alt="Platform Windows" src="https://img.shields.io/badge/Platform-Windows-0078D4?style=flat-square&logo=windows&logoColor=white">
 </p>
 
-界面参考 Apple Music 的三栏布局，采用圆角无边框窗口；支持本地曲库扫描与元数据刮削、内嵌封面读取、同名 LRC 歌词同步，以及浅色 / 深色主题即时切换。
+界面参考 Apple Music 的三栏布局，采用圆角无边框窗口；支持本地曲库扫描与元数据刮削，也可以直接连接标准 WebDAV 服务器读取 NAS 或 OpenList 中的音乐。远程歌曲边下边播，无需等待整首缓存完成；专辑、时长、内嵌封面和同名 LRC 会自动刮削并缓存，主题可即时切换。
 
 ## 界面预览
 
@@ -29,11 +29,14 @@
 ## 功能特性
 
 - **本地曲库刮削**：递归扫描音乐目录，读取标题、歌手、专辑、时长和内嵌封面；扫描结果缓存到本地，后续启动无需重复解析。
-- **LRC 歌词同步**：按「同目录 + 同名」自动配对歌词，支持一行多个时间戳、`[offset:]` 偏移和逐字时间标签；播放时自动滚动并高亮当前行。
+- **WebDAV 远程曲库**：设置中填写服务器地址、音乐根目录和 Basic Auth 账号即可连接 NAS；夸克网盘等存储可通过 OpenList 挂载为 WebDAV。支持连接测试、目录递归扫描和独立的远程曲库缓存。
+- **远程元数据刮削**：扫描 WebDAV 时通过 HTTP Range 只下载每首歌开头的一小段标签，读取专辑、时长和内嵌封面；同时配对同目录 LRC、同名图片和文件夹封面。未变化的歌曲再次扫描时直接复用缓存。
+- **远程流式播放**：不用等整首下载完成即可开始播放。MP3 等格式通过本地回环代理边下边播，FLAC 由内置解码器逐段读取；后台下载完成后保留完整缓存，再次播放无需重新下载。
+- **LRC 歌词同步**：按「同目录 + 同名」自动配对歌词，本地和 WebDAV 均支持；支持一行多个时间戳、`[offset:]` 偏移和逐字时间标签，播放时自动滚动并高亮当前行。
 - **我喜欢的**：播放时点击底部播放栏右侧的爱心按钮即可收藏或取消收藏；侧栏「我喜欢的」集中展示收藏歌曲，重新刮削资料库后收藏仍会保留。
 - **三种播放模式**：底部播放栏用一个按钮在随机播放、循环播放、单曲循环之间切换，默认随机播放；当前模式会自动保存。
 - **Apple 风格界面**：三栏布局、圆角无边框窗口，浅色 / 深色主题一键切换；主题和音量会自动保存。
-- **多格式播放**：MP3、M4A、M4B、AAC、WAV、AIFF 直接播放；FLAC 由内置解码器直接输出 PCM（支持 16/24-bit），不生成转码缓存，也不再占用额外磁盘空间。
+- **多格式播放**：MP3、M4A、M4B、AAC、WAV、AIFF 直接播放；本地 FLAC 由内置解码器直接输出 PCM（支持 16/24-bit），不生成转码缓存，也不会额外占用磁盘空间。
 - **Windows 便携包**：提供 jpackage 打包脚本，一条命令生成内置 Java 运行时的免安装 exe、ZIP 和可选安装包。
 
 ## 环境要求
@@ -58,12 +61,14 @@ mvn javafx:run
 
 ## 使用
 
-1. 点击右上角设置按钮（或按 `Ctrl+,`），选择本地音乐文件夹，点击「重新扫描」。
-2. 双击歌曲开始播放；再次双击或按底部的播放 / 暂停按钮控制播放。
-3. 点击底部播放栏左侧的模式按钮，可在「随机播放 → 循环播放 → 单曲循环」之间切换，默认随机播放。
-4. 左侧可切换「全部歌曲」「我喜欢的」「最近添加」「有歌词」「无歌词」，顶部搜索框支持按标题、歌手、专辑过滤；「无歌词」视图可用于快速找出缺少 LRC 的歌曲，方便补全或清理。
-5. 右侧歌词会跟随播放进度自动滚动并高亮当前行；用鼠标滚轮手动浏览后，自动跟随会暂停 3.5 秒。
-6. 右上角的太阳 / 月亮开关可即时切换浅色 / 深色主题，也可以按 `Ctrl+,` 在设置中选择。
+1. 点击右上角设置按钮（或按 `Ctrl+,`），在「音乐来源」中选择「本地文件夹」或「WebDAV」。
+2. 本地来源：选择音乐文件夹后点击「重新扫描」。
+3. WebDAV 来源：填写服务器地址、音乐根目录、用户名和密码，先点「测试连接」，确认后点「保存并扫描」。地址若会先跳转到登录页，请改用跳转后的最终服务器地址；只支持标准 WebDAV + Basic Auth。
+4. 双击歌曲开始播放；再次双击或按底部的播放 / 暂停按钮控制播放。远程歌曲会先播放开头，下载在后台继续。
+5. 点击底部播放栏左侧的模式按钮，可在「随机播放 → 循环播放 → 单曲循环」之间切换，默认随机播放。
+6. 左侧可切换「全部歌曲」「我喜欢的」「最近添加」「有歌词」「无歌词」，顶部搜索框支持按标题、歌手、专辑过滤；「无歌词」视图可用于快速找出缺少 LRC 的歌曲，方便补全或清理。
+7. 右侧歌词会跟随播放进度自动滚动并高亮当前行；用鼠标滚轮手动浏览后，自动跟随会暂停 3.5 秒。
+8. 右上角的太阳 / 月亮开关可即时切换浅色 / 深色主题，也可以按 `Ctrl+,` 在设置中选择。
 
 ### 快捷键
 
@@ -78,41 +83,54 @@ mvn javafx:run
 ## 文件约定
 
 - 音乐与歌词按「同一文件夹 + 同名（忽略后缀）」配对。
-  例如 `晴天.mp3` 与 `晴天.lrc`。
+  例如 `晴天.mp3` 与 `晴天.lrc`；本地曲库和 WebDAV 曲库使用相同规则。
 - 歌词支持标准 LRC 时间轴、一行多个时间戳和 `[offset:]` 偏移，并兼容逐字时间标签
   （以整行显示）；无时间轴的纯文本歌词也会显示，但不自动滚动。
-- 歌词编码自动识别 UTF-8、UTF-16（含 BOM）、GB18030，常见本地歌词文件可直接使用。
-- 封面优先读取音频内嵌图片；没有内嵌封面时，会尝试同目录下的
-  `cover`、`folder`、`front`、`album`、`albumart`、`artwork` 图片
-  （支持 jpg/jpeg/png/bmp/gif）。
+- 歌词编码自动识别 UTF-8、UTF-16（含 BOM）、GB18030，常见本地歌词文件可直接使用；
+  WebDAV 歌词会先下载到本地缓存，再按相同规则解析。
+- 封面优先读取音频内嵌图片。没有内嵌封面时，本地曲库会尝试同目录下的
+  `cover`、`folder`、`front`、`album`、`albumart`、`artwork` 图片；WebDAV 曲库还会
+  尝试与歌曲同名的图片，并额外识别 `封面`、`专辑封面`（支持 jpg/jpeg/png/bmp/gif）。
 - 文件名遵循 `歌手 - 标题` 时会作为无标签文件的回退元数据；专辑回退为所在文件夹名。
+- 远程标签读取只下载文件开头的一小段，支持 HTTP Range；不会重命名或修改 NAS 上的音乐文件。
 
 ## 支持格式
 
 | 能力 | 格式 |
 | --- | --- |
-| 刮削 + 展示 | MP3、M4A、M4B、AAC、WAV、AIFF、FLAC、OGG、OPUS、WMA |
-| 直接播放（JavaFX Media） | MP3、M4A、M4B、AAC、WAV、AIFF |
-| 直接播放（内置解码 + Java Sound） | FLAC（支持 16/24-bit；多声道会下混为立体声） |
+| 刮削 + 展示（本地 / WebDAV） | MP3、M4A、M4B、AAC、WAV、AIFF、FLAC、OGG、OPUS、WMA |
+| 直接播放（JavaFX Media，本地 / WebDAV） | MP3、M4A、M4B、AAC、WAV、AIFF |
+| 直接播放（内置解码 + Java Sound，本地 / WebDAV） | FLAC（支持 16/24-bit；多声道会下混为立体声） |
 
 FLAC 由纯 Java 解码器逐帧解码后直接写入系统音频输出，不会生成 WAV、WMA 等转码文件。
 播放时可以正常暂停、拖动进度和切换音量。播放前会读取文件头判断实际内容，因此即使
 文件后缀写错（例如实际是 MP3 的 `.flac` 文件），也能按真实格式正常播放，无需改名。
 OGG、OPUS、WMA 会被扫描和展示，但当前仍无法播放，并会在列表中显示警告图标。
 
+WebDAV 歌曲采用边下边播：MP3 等格式由本地回环代理把持续增长的缓存文件提供给 JavaFX
+Media，FLAC 则由内置解码器按需等待并读取尚未下载完的部分，因此不必等整首下载完成。
+后台会继续把整首歌曲下载到本地缓存；完整下载后再次播放可直接使用缓存。缓存总大小上限
+为 2 GB，超出后优先淘汰最久未播放的文件。
+
 ## 数据目录
 
 默认位于用户目录下的 `~/.zllcy-music/`：
 
-- `config.json`：音乐文件夹、主题、音量、播放模式、我喜欢的歌曲、上次扫描时间
-- `library-cache.json`：资料库刮削缓存，启动时优先读取
-- `covers/`：从音频标签中提取并缓存的封面图片
+- `config.json`：音乐来源、本地文件夹、WebDAV 地址 / 账号 / 根目录、主题、音量、播放模式、我喜欢的歌曲和最近扫描时间
+- `library-cache.json`：本地资料库刮削缓存，启动时优先读取
+- `webdav-cache.json`：WebDAV 资料库刮削缓存，与本地缓存分开保存，切换来源不会互相覆盖
+- `covers/`：从本地音频标签中提取并缓存的封面图片
+- `remote-covers/`：从 WebDAV 缓存下来的内嵌、同名或文件夹封面
+- `remote-lyrics/`：从 WebDAV 下载的 LRC 歌词
+- `audio-cache/`：远程歌曲的边下边播缓存，完整下载后保留，最多占用 2 GB
 
-开发调试时可在启动 JVM 中加入系统属性 `-Dzllcy.home=<目录>` 覆盖数据目录
+WebDAV 账号（含密码）只保存在本机的 `config.json` 中，不会上传到其他地方；该文件未加密，
+请注意本机访问权限。开发调试时可在启动 JVM 中加入系统属性 `-Dzllcy.home=<目录>` 覆盖数据目录
 （`javafx:run` 的 VM 参数可通过插件的 `<options>` 配置传入）。
 
-删除 `library-cache.json` 后重新扫描即可强制刷新元数据。FLAC 直接解码播放，
-数据目录中不会生成转码缓存文件。
+删除 `library-cache.json` 或 `webdav-cache.json` 后重新扫描即可强制刷新对应资料库。
+本地 FLAC 直接解码播放，不会生成转码缓存文件；没有远程歌曲在播放时，`audio-cache/`
+可以随时手动删除。
 
 ## 打包 Windows 可执行文件
 
@@ -149,19 +167,30 @@ powershell -ExecutionPolicy Bypass -File package\package-windows.ps1 -Installer
 
 ## 架构与后续扩展
 
-- `Track.location` 使用 URI 存储，不绑定本地路径；播放队列和 UI 只依赖 `Track` 模型。
-- `LibraryService` 目前实现本地目录遍历与同名歌词配对，扫描在虚拟线程中执行。
-- `PlaybackService` 通过两个播放后端工作：普通格式由 `MediaAudioEngine` 封装 JavaFX
+- `Track.location` 使用 URI 存储，不绑定本地路径；本地文件和 WebDAV 文件共用
+  `Track` 模型、播放队列和界面。
+- `LibraryService` 负责本地目录遍历、标签读取、内嵌封面缓存和同名歌词配对；
+  `WebDavLibraryService` 负责 WebDAV 递归列目录、远程标签刮削、封面/歌词缓存和
+  独立资料库缓存。两者都在虚拟线程中扫描，不阻塞 JavaFX 界面。
+- `WebDavClient` 是只读的最小 WebDAV 客户端，基于 JDK `HttpClient` 实现 Basic Auth、
+  `PROPFIND Depth 1`、GET 和 Range 前缀读取，不引入额外 WebDAV 依赖；同时会识别
+  登录页响应并给出连接提示。
+- `RemoteMetadataReader` 根据文件头按需增加 Range 长度：FLAC 读取完整元数据块，
+  MP3 读取 ID3v2 标签和首段音频帧，MP4 在必要时回退下载较小文件；临时文件只用于
+  解析标签，不会写回远程目录。
+- `PlaybackService` 通过多个播放后端工作：普通格式由 `MediaAudioEngine` 封装 JavaFX
   `MediaPlayer`；FLAC 由 `FlacAudioEngine` 在工作线程中解码为 16 位 PCM，直接写入
-  Java Sound `SourceDataLine`，并自行处理暂停、进度、跳转和结束回调。
+  Java Sound `SourceDataLine`，并自行处理暂停、进度、跳转和结束回调。远程歌曲由
+  `RemoteAudioEngine` 先下载到 `audio-cache/`，再复用同一套本地播放后端。
+- 远程非 FLAC 格式通过 `RemoteStreamProxy` 暴露本地回环 HTTP 地址，让 JavaFX Media
+  可以边下边播；FLAC 通过 `GrowingRandomFileInputStream` 等待下载线程把所需字节写入
+  缓存文件。`RemoteAudioCache` 负责缓存命中判断和 2 GB 上限的 LRU 淘汰。
 - 播放前会读取文件头判断真实格式：内容为 FLAC 时走后端解码，扩展名错误但实际是
   MP3 等 JavaFX 支持的格式时仍交给 `MediaPlayer`，不需要修改文件名。
 - FLAC 解码依赖 [`com.tianscar.javasound:javasound-flac`](https://github.com/Tianscar/javasound-flac)
   （LGPL 2.1 / Apache 2.0），无需安装系统解码器。
-- 远程 SMB / WebDAV 的后续扩展点：
-  - 新增远程目录源，产出同样的 `Track` 列表（`location` 使用对应协议 URI）；
-  - 在读取元数据/歌词时抽象出存储访问层，远程文件可先缓存封面和 LRC 到本地；
-  - 播放侧将 URI 交给 JavaFX Media 或替换为支持网络协议的自定义 Media 实现。
+- 后续如需支持 SMB 等其他来源，可以产出相同的 `Track` 列表，并在播放层复用
+  `RemoteAudioEngine` 的边下边播与缓存思路。
 - 界面样式集中在 `src/main/resources/com/zllcy/music/styles/app.css`，浅色/深色变量分别定义在
   `.theme-light` 和 `.theme-dark` 下，新增界面时沿用 CSS 变量即可自动适配两套主题。
 
@@ -172,10 +201,10 @@ docs/images/  README 截图与应用图标
 package/      Windows 打包脚本
 src/main/java/com/zllcy/music/
   config/      配置与数据目录
-  library/     扫描、标签读取、封面缓存
+  library/     本地 / WebDAV 扫描、标签读取、封面缓存
   lyrics/      LRC 解析
   model/       数据模型
-  playback/    播放服务
+  playback/    播放服务、远程流式播放与音频缓存
   ui/          窗口、主界面、组件、样式
 src/main/resources/com/zllcy/music/styles/app.css
 ```
