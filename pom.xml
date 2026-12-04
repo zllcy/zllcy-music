@@ -6,7 +6,7 @@
 
     <groupId>com.zllcy</groupId>
     <artifactId>zllcy-music</artifactId>
-    <version>1.1.0</version>
+    <version>1.2.0</version>
     <packaging>jar</packaging>
 
     <name>zllcy-music</name>
@@ -62,6 +62,23 @@
     </dependencies>
 
     <build>
+        <!-- 只对版本资源做变量替换，其余图片、字体等资源保持原样复制。 -->
+        <resources>
+            <resource>
+                <directory>src/main/resources</directory>
+                <filtering>true</filtering>
+                <includes>
+                    <include>com/zllcy/music/version.properties</include>
+                </includes>
+            </resource>
+            <resource>
+                <directory>src/main/resources</directory>
+                <filtering>false</filtering>
+                <excludes>
+                    <exclude>com/zllcy/music/version.properties</exclude>
+                </excludes>
+            </resource>
+        </resources>
         <plugins>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>

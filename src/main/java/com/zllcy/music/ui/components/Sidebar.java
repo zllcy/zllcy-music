@@ -1,5 +1,6 @@
 package com.zllcy.music.ui.components;
 
+import com.zllcy.music.AppVersion;
 import com.zllcy.music.library.ScanProgress;
 import com.zllcy.music.model.LibraryView;
 import com.zllcy.music.ui.Icons;
@@ -102,7 +103,7 @@ public final class Sidebar extends VBox {
         UiUtils.installTooltip(sourceCard, "打开设置并管理音乐文件夹");
 
         Region spacer = UiUtils.vSpacer();
-        Label version = UiUtils.label("ZLLCY MUSIC  ·  1.1.0", "sidebar-version");
+        Label version = UiUtils.label("ZLLCY MUSIC  ·  " + AppVersion.get(), "sidebar-version");
 
         getChildren().addAll(heading, nav, spacer, sourceCard, version);
 

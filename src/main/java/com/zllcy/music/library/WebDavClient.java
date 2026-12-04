@@ -1,5 +1,7 @@
 package com.zllcy.music.library;
 
+import com.zllcy.music.AppVersion;
+
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
@@ -46,7 +48,7 @@ import java.util.function.BooleanSupplier;
 public final class WebDavClient {
 
     private static final String DAV_NS = "DAV:";
-    private static final String USER_AGENT = "ZLLCY-MUSIC/1.1.0";
+    private static final String USER_AGENT = "ZLLCY-MUSIC/" + AppVersion.get();
     private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(12);
     private static final Duration REQUEST_TIMEOUT = Duration.ofMinutes(2);
     private static final String PROPFIND_BODY = """
