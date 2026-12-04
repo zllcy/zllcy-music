@@ -39,12 +39,31 @@
 - **多格式播放**：MP3、M4A、M4B、AAC、WAV、AIFF 直接播放；本地 FLAC 由内置解码器直接输出 PCM（支持 16/24-bit），不生成转码缓存，也不会额外占用磁盘空间。
 - **Windows 便携包**：提供 jpackage 打包脚本，一条命令生成内置 Java 运行时的免安装 exe、ZIP 和可选安装包。
 
+## 下载安装
+
+前往 [GitHub Releases](https://github.com/zllcy/zllcy-music/releases) 下载最新版本，发布页提供 Windows x64 便携版：
+
+```text
+ZLLCY-MUSIC-<版本>-windows-x64.zip
+```
+
+1. 下载压缩包并解压到任意目录；
+2. 双击解压目录中的 `ZLLCY MUSIC.exe` 启动，无需安装 Java；
+3. 如需桌面入口，可右键 `ZLLCY MUSIC.exe` 创建快捷方式并放到桌面；
+4. 升级时下载新版压缩包并解压到新目录即可，原有配置、收藏和缓存保存在 `%USERPROFILE%\.zllcy-music`，不会丢失。
+
+适用于 Windows 10 / 11 x64，压缩包已自带 Java 运行时，无需单独安装 JDK 或 JavaFX。首次启动时如果 Windows SmartScreen 提示「未知发布者」，请确认文件来自本项目的 Releases 页面，然后选择「更多信息」→「仍要运行」。
+
+启动后可按下方「使用」章节配置本地音乐文件夹或 WebDAV 曲库。
+
 ## 环境要求
+
+仅从源码运行或自行打包时需要：
 
 - JDK 21
 - Maven 3.6+
 
-## 快速开始
+## 从源码运行
 
 ```bash
 git clone https://github.com/zllcy/zllcy-music.git
