@@ -56,6 +56,9 @@ import java.util.Optional;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
@@ -67,6 +70,7 @@ public final class MainView extends StackPane implements PlayerUiHost {
 
     private static final String THEME_DARK_CLASS = "theme-dark";
     private static final String THEME_LIGHT_CLASS = "theme-light";
+    private static final long AUTO_SCAN_CHECK_SECONDS = 60;
 
     private final Stage stage;
     private final ConfigService configService;
@@ -76,6 +80,12 @@ public final class MainView extends StackPane implements PlayerUiHost {
     private final FavoritesService favorites = new FavoritesService();
     private final PlaybackService playback = new PlaybackService();
     private final ExecutorService ioExecutor = Executors.newVirtualThreadPerTaskExecutor();
+    private final ScheduledExecutorService autoScanScheduler =
+            Executors.newSingleThreadScheduledExecutor(runnable -> {
+                Thread thread = new Thread(runnable, "zllcy-auto-scan");
+                thread.setDaemon(true);
+                return thread;
+            });
     private final ObservableList<Track> tracks = FXCollections.observableArrayList();
     private final ObjectProperty<LibraryView> activeView = new SimpleObjectProperty<>(LibraryView.ALL);
     private final ObjectProperty<AppTheme> theme;
@@ -97,6 +107,8 @@ public final class MainView extends StackPane implements PlayerUiHost {
     private String loadedDirectory = "";
     private String loadedSourceKey = "";
     private SourceType sourceType;
+    private ScheduledFuture<?> autoScanTask;
+    private long lastAutoScanAttemptAt;
     private boolean initialized;
     private boolean disposed;
     private boolean keyboardInstalled;
@@ -134,6 +146,7 @@ public final class MainView extends StackPane implements PlayerUiHost {
         settingsOverlay.setOnSourceTypeChanged(this::changeSourceType);
         settingsOverlay.setOnTestWebDav(this::testWebDavConnection);
         settingsOverlay.setOnSaveWebDav(this::saveWebDavSettings);
+        settingsOverlay.setOnScanIntervalChanged(this::setScanInterval);
 
         HBox content = new HBox(sidebar, libraryPane, nowPlayingPane);
         content.getStyleClass().add("content-area");
@@ -199,6 +212,7 @@ public final class MainView extends StackPane implements PlayerUiHost {
             return;
         }
         initialized = true;
+        restartAutoScanTask();
         if (sourceType == SourceType.WEBDAV) {
             loadWebDavLibrary();
         } else {
@@ -238,6 +252,7 @@ public final class MainView extends StackPane implements PlayerUiHost {
                     loadedDirectory = root.toString();
                     sidebar.setLastScanAt(localLastScanAt);
                     updateSummary();
+                    maybeAutoScan();
                 } else {
                     beginScan(root);
                 }
@@ -262,6 +277,7 @@ public final class MainView extends StackPane implements PlayerUiHost {
                     loadedSourceKey = source.sourceKey();
                     sidebar.setLastScanAt(webdavLastScanAt);
                     updateSummary();
+                    maybeAutoScan();
                 } else {
                     beginWebDavScan();
                 }
@@ -280,6 +296,11 @@ public final class MainView extends StackPane implements PlayerUiHost {
         saveDebounce.stop();
         saveConfigNow();
         persistWebDavDurations();
+        if (autoScanTask != null) {
+            autoScanTask.cancel(false);
+            autoScanTask = null;
+        }
+        autoScanScheduler.shutdownNow();
         playback.dispose();
         ioExecutor.shutdownNow();
     }
@@ -323,39 +344,112 @@ public final class MainView extends StackPane implements PlayerUiHost {
 
     @Override
     public void requestScan() {
+        requestScan(true);
+    }
+
+    private void requestScan(boolean interactive) {
         if (scanning) {
-            toastHost.showInfo("扫描正在进行中");
+            if (interactive) {
+                toastHost.showInfo("扫描正在进行中");
+            }
             return;
         }
         if (sourceType == SourceType.WEBDAV) {
             if (currentWebDavConfig() == null) {
-                openSettings();
-                toastHost.showInfo("请先填写 WebDAV 服务器地址");
+                if (interactive) {
+                    openSettings();
+                    toastHost.showInfo("请先填写 WebDAV 服务器地址");
+                }
                 return;
             }
-            beginWebDavScan();
+            beginWebDavScan(!interactive);
             return;
         }
         String directory = config.getLibraryDirectory();
         if (directory.isBlank()) {
-            openSettings();
-            toastHost.showInfo("请先选择音乐文件夹");
+            if (interactive) {
+                openSettings();
+                toastHost.showInfo("请先选择音乐文件夹");
+            }
             return;
         }
         Path root;
         try {
             root = Path.of(directory).toAbsolutePath().normalize();
         } catch (Exception e) {
-            toastHost.showError("音乐文件夹路径无效，请重新选择");
-            openSettings();
+            if (interactive) {
+                toastHost.showError("音乐文件夹路径无效，请重新选择");
+                openSettings();
+            }
             return;
         }
         if (!Files.isDirectory(root)) {
-            toastHost.showError("音乐文件夹不存在，请重新选择");
-            openSettings();
+            if (interactive) {
+                toastHost.showError("音乐文件夹不存在，请重新选择");
+                openSettings();
+            }
             return;
         }
-        beginScan(root);
+        beginScan(root, !interactive);
+    }
+
+    private void setScanInterval(int minutes) {
+        int value = Math.max(0, Math.min(minutes, AppConfig.MAX_SCAN_INTERVAL_MINUTES));
+        if (config.getScanIntervalMinutes() == value) {
+            return;
+        }
+        config.setScanIntervalMinutes(value);
+        scheduleConfigSave();
+        restartAutoScanTask();
+        updateNextScanDisplay();
+    }
+
+    private void restartAutoScanTask() {
+        if (autoScanTask != null) {
+            autoScanTask.cancel(false);
+            autoScanTask = null;
+        }
+        if (disposed || config.getScanIntervalMinutes() <= 0) {
+            return;
+        }
+        autoScanTask = autoScanScheduler.scheduleWithFixedDelay(() -> {
+            if (!disposed) {
+                Platform.runLater(this::maybeAutoScan);
+            }
+        }, AUTO_SCAN_CHECK_SECONDS, AUTO_SCAN_CHECK_SECONDS, TimeUnit.SECONDS);
+    }
+
+    private void maybeAutoScan() {
+        updateNextScanDisplay();
+        int minutes = config.getScanIntervalMinutes();
+        if (disposed || !initialized || minutes <= 0 || scanning
+                || settingsOverlay.isOpen() || !isActiveSourceConfigured()) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        if (nextAutoScanAt() > now) {
+            return;
+        }
+        lastAutoScanAttemptAt = now;
+        requestScan(false);
+    }
+
+    private long nextAutoScanAt() {
+        int minutes = config.getScanIntervalMinutes();
+        if (minutes <= 0) {
+            return 0;
+        }
+        long lastActivity = Math.max(activeLastScanAt(), lastAutoScanAttemptAt);
+        if (lastActivity <= 0) {
+            return 0;
+        }
+        return lastActivity + minutes * 60_000L;
+    }
+
+    private void updateNextScanDisplay() {
+        settingsOverlay.setNextScan(nextAutoScanAt(),
+                config.getScanIntervalMinutes() > 0,
+                isActiveSourceConfigured());
     }
 
     @Override
@@ -365,6 +459,7 @@ public final class MainView extends StackPane implements PlayerUiHost {
         settingsOverlay.setWebDavValues(config.getWebdavUrl(), config.getWebdavUsername(),
                 config.getWebdavPassword(), config.getWebdavRoot());
         settingsOverlay.setWebDavStatus("", false);
+        settingsOverlay.setScanInterval(config.getScanIntervalMinutes());
         updateSettingsStats();
         settingsOverlay.open();
     }
@@ -488,6 +583,7 @@ public final class MainView extends StackPane implements PlayerUiHost {
             updateRemotePlaybackSource();
         }
         dataGeneration++;
+        lastAutoScanAttemptAt = 0;
         loadedDirectory = "";
         localLastScanAt = 0;
         config.setLibraryDirectory(root.toString());
@@ -505,10 +601,15 @@ public final class MainView extends StackPane implements PlayerUiHost {
     }
 
     private void beginScan(Path root) {
+        beginScan(root, false);
+    }
+
+    private void beginScan(Path root, boolean automatic) {
         if (scanning || disposed) {
             return;
         }
         scanning = true;
+        lastAutoScanAttemptAt = System.currentTimeMillis();
         dataGeneration++;
         scanCancelFlag = new AtomicBoolean(false);
         long generation = ++scanGeneration;
@@ -531,16 +632,16 @@ public final class MainView extends StackPane implements PlayerUiHost {
             try {
                 ScanResult result = libraryService.scan(
                         root, previous, progress, () -> scanCancelFlag.get());
-                Platform.runLater(() -> onScanSucceeded(generation, root, result));
+                Platform.runLater(() -> onScanSucceeded(generation, root, result, automatic));
             } catch (CancellationException e) {
                 Platform.runLater(() -> onScanCancelled(generation));
             } catch (Throwable e) {
-                Platform.runLater(() -> onScanFailed(generation, e));
+                Platform.runLater(() -> onScanFailed(generation, e, automatic));
             }
         });
     }
 
-    private void onScanSucceeded(long generation, Path root, ScanResult result) {
+    private void onScanSucceeded(long generation, Path root, ScanResult result, boolean automatic) {
         if (disposed || generation != scanGeneration) {
             return;
         }
@@ -563,7 +664,7 @@ public final class MainView extends StackPane implements PlayerUiHost {
         settingsOverlay.setDirectory(root.toString());
         updateSummary();
         saveConfigNow();
-        showScanSummary(result, false);
+        showScanSummary(result, false, !automatic);
     }
 
     private Consumer<ScanProgress> createScanProgressConsumer(long generation) {
@@ -588,17 +689,24 @@ public final class MainView extends StackPane implements PlayerUiHost {
     }
 
     private void beginWebDavScan() {
+        beginWebDavScan(false);
+    }
+
+    private void beginWebDavScan(boolean automatic) {
         if (scanning || disposed) {
             return;
         }
         WebDavConfig source = currentWebDavConfig();
         if (source == null) {
-            openSettings();
-            toastHost.showInfo("请先填写 WebDAV 服务器地址");
+            if (!automatic) {
+                openSettings();
+                toastHost.showInfo("请先填写 WebDAV 服务器地址");
+            }
             return;
         }
 
         scanning = true;
+        lastAutoScanAttemptAt = System.currentTimeMillis();
         dataGeneration++;
         scanCancelFlag = new AtomicBoolean(false);
         long generation = ++scanGeneration;
@@ -621,16 +729,17 @@ public final class MainView extends StackPane implements PlayerUiHost {
             try {
                 ScanResult result = webDavLibraryService.scan(
                         source, previous, progress, () -> scanCancelFlag.get());
-                Platform.runLater(() -> onWebDavScanSucceeded(generation, source, result));
+                Platform.runLater(() -> onWebDavScanSucceeded(generation, source, result, automatic));
             } catch (CancellationException e) {
                 Platform.runLater(() -> onScanCancelled(generation));
             } catch (Throwable e) {
-                Platform.runLater(() -> onScanFailed(generation, e));
+                Platform.runLater(() -> onScanFailed(generation, e, automatic));
             }
         });
     }
 
-    private void onWebDavScanSucceeded(long generation, WebDavConfig source, ScanResult result) {
+    private void onWebDavScanSucceeded(long generation, WebDavConfig source, ScanResult result,
+                                       boolean automatic) {
         if (disposed || generation != scanGeneration) {
             return;
         }
@@ -654,12 +763,15 @@ public final class MainView extends StackPane implements PlayerUiHost {
                 : "扫描完成 · " + result.tracks().size() + " 首歌曲", false);
         updateSummary();
         saveConfigNow();
-        showScanSummary(result, true);
+        showScanSummary(result, true, !automatic);
     }
 
-    private void showScanSummary(ScanResult result, boolean remote) {
+    private void showScanSummary(ScanResult result, boolean remote, boolean notify) {
         for (String warning : result.warnings()) {
             System.err.println(remote ? "[webdav] " + warning : "[library] " + warning);
+        }
+        if (!notify) {
+            return;
         }
         if (result.tracks().isEmpty()) {
             toastHost.showInfo("扫描完成，没有找到音乐文件");
@@ -681,7 +793,7 @@ public final class MainView extends StackPane implements PlayerUiHost {
         toastHost.showInfo("已取消刮削");
     }
 
-    private void onScanFailed(long generation, Throwable error) {
+    private void onScanFailed(long generation, Throwable error, boolean automatic) {
         if (disposed || generation != scanGeneration) {
             return;
         }
@@ -691,7 +803,7 @@ public final class MainView extends StackPane implements PlayerUiHost {
         String message = error.getMessage() == null || error.getMessage().isBlank()
                 ? "无法读取音乐文件夹"
                 : error.getMessage();
-        toastHost.showError("刮削失败：" + message);
+        toastHost.showError((automatic ? "定时扫描失败：" : "刮削失败：") + message);
     }
 
     private void resetScanUi() {
@@ -726,6 +838,7 @@ public final class MainView extends StackPane implements PlayerUiHost {
         sourceType = type;
         config.setSourceType(type.name());
         dataGeneration++;
+        lastAutoScanAttemptAt = 0;
         loadedDirectory = "";
         loadedSourceKey = "";
         tracks.clear();
@@ -806,6 +919,7 @@ public final class MainView extends StackPane implements PlayerUiHost {
                     sourceType = SourceType.WEBDAV;
                     loadedSourceKey = "";
                     dataGeneration++;
+                    lastAutoScanAttemptAt = 0;
                     tracks.clear();
                     updateRemotePlaybackSource();
                     refreshSourceDisplay();
@@ -901,6 +1015,7 @@ public final class MainView extends StackPane implements PlayerUiHost {
         long bytes = tracks.stream().mapToLong(Track::getFileSize).sum();
         int lyricCount = (int) tracks.stream().filter(Track::hasLyrics).count();
         settingsOverlay.setStats(tracks.size(), lyricCount, bytes, activeLastScanAt());
+        updateNextScanDisplay();
     }
 
     private void scheduleConfigSave() {

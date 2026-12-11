@@ -1038,6 +1038,58 @@
     -fx-border-color: -fx-accent;
 }
 
+.settings-combo {
+    -fx-background-color: -fx-field-bg;
+    -fx-background-radius: 8;
+    -fx-border-color: -fx-border;
+    -fx-border-radius: 8;
+    -fx-border-width: 1;
+    -fx-font-size: 11px;
+    -fx-pref-height: 29;
+    -fx-padding: 0;
+}
+
+.settings-combo:focused {
+    -fx-border-color: -fx-accent;
+}
+
+.settings-combo > .list-cell {
+    -fx-background-color: transparent;
+    -fx-text-fill: -fx-text-primary;
+    -fx-padding: 5 8;
+}
+
+.settings-combo .arrow-button {
+    -fx-background-color: transparent;
+    -fx-padding: 0 8 0 2;
+}
+
+.settings-combo .arrow {
+    -fx-background-color: -fx-text-tertiary;
+}
+
+.combo-box-popup .list-view {
+    -fx-background-color: -fx-field-bg;
+    -fx-background-radius: 8;
+    -fx-border-color: -fx-border;
+    -fx-border-radius: 8;
+    -fx-border-width: 1;
+    -fx-background-insets: 0;
+    -fx-padding: 3;
+}
+
+.combo-box-popup .list-cell {
+    -fx-background-color: -fx-field-bg;
+    -fx-text-fill: -fx-text-primary;
+    -fx-padding: 6 9;
+}
+
+.combo-box-popup .list-cell:hover,
+.combo-box-popup .list-cell:selected {
+    -fx-background-color: -fx-accent-soft;
+    -fx-text-fill: -fx-accent-text;
+}
+
 .settings-error {
     -fx-text-fill: -fx-danger;
 }

@@ -12,6 +12,9 @@ import java.util.List;
 @JsonIgnoreProperties(ignoreUnknown = true)
 public class AppConfig {
 
+    /** 定时扫描周期的上限，避免误输入过大的值。 */
+    public static final int MAX_SCAN_INTERVAL_MINUTES = 365 * 24 * 60;
+
     private String sourceType = "LOCAL";
     private String libraryDirectory = "";
     private String webdavUrl = "";
@@ -23,6 +26,8 @@ public class AppConfig {
     private String playbackMode = "SHUFFLE";
     private long lastScanAt;
     private long webdavLastScanAt;
+    /** 自动扫描周期，单位分钟；0 表示关闭定时扫描。 */
+    private int scanIntervalMinutes;
     private List<String> favoriteLocations = new ArrayList<>();
 
     public String getSourceType() {
@@ -113,6 +118,14 @@ public class AppConfig {
 
     public void setWebdavLastScanAt(long webdavLastScanAt) {
         this.webdavLastScanAt = webdavLastScanAt;
+    }
+
+    public int getScanIntervalMinutes() {
+        return scanIntervalMinutes;
+    }
+
+    public void setScanIntervalMinutes(int scanIntervalMinutes) {
+        this.scanIntervalMinutes = Math.max(0, Math.min(MAX_SCAN_INTERVAL_MINUTES, scanIntervalMinutes));
     }
 
     public List<String> getFavoriteLocations() {

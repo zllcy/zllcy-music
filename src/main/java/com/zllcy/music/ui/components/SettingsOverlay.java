@@ -1,5 +1,6 @@
 package com.zllcy.music.ui.components;
 
+import com.zllcy.music.config.AppConfig;
 import com.zllcy.music.config.AppPaths;
 import com.zllcy.music.library.ScanProgress;
 import com.zllcy.music.model.AppTheme;
@@ -15,6 +16,7 @@ import javafx.beans.property.ObjectProperty;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
+import javafx.scene.control.ComboBox;
 import javafx.scene.control.ContentDisplay;
 import javafx.scene.control.Control;
 import javafx.scene.control.Label;
@@ -22,6 +24,7 @@ import javafx.scene.control.PasswordField;
 import javafx.scene.control.ProgressBar;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.TextField;
+import javafx.scene.control.TextFormatter;
 import javafx.scene.control.Toggle;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.control.ToggleGroup;
@@ -64,6 +67,10 @@ public final class SettingsOverlay extends StackPane {
     private final ToggleGroup sourceGroup = new ToggleGroup();
     private final ToggleButton localSourceChoice;
     private final ToggleButton webDavSourceChoice;
+    private final TextField scanIntervalField = new TextField();
+    private final ComboBox<ScanIntervalUnit> scanIntervalUnit = new ComboBox<>();
+    private final Label scanIntervalSummary = UiUtils.label("", "settings-meta");
+    private final Label nextScanLabel = UiUtils.label("", "settings-meta");
     private final TextField webdavUrlField = new TextField();
     private final TextField webdavUsernameField = new TextField();
     private final PasswordField webdavPasswordField = new PasswordField();
@@ -81,11 +88,17 @@ public final class SettingsOverlay extends StackPane {
     private Runnable onTestWebDav = () -> { };
     private Runnable onSaveWebDav = () -> { };
     private Consumer<SourceType> onSourceTypeChanged = value -> { };
+    private Consumer<Integer> onScanIntervalChanged = value -> { };
     private SourceType sourceType = SourceType.LOCAL;
+    private int scanInterval;
+    private long nextScanAt;
+    private boolean nextScanEnabled;
+    private boolean nextScanConfigured;
     private boolean scanning;
     private boolean directoryBlank = true;
     private boolean updatingThemeChoices;
     private boolean updatingSourceChoice;
+    private boolean updatingScanInterval;
     private boolean webDavBusy;
     private Animation activeAnimation;
 
@@ -141,6 +154,22 @@ public final class SettingsOverlay extends StackPane {
             updateSourceVisibility();
             onSourceTypeChanged.accept(selected);
         });
+
+        scanIntervalField.getStyleClass().add("settings-input");
+        scanIntervalField.setPromptText("周期");
+        scanIntervalField.setPrefWidth(110);
+        scanIntervalField.setMaxWidth(110);
+        scanIntervalField.setTextFormatter(new TextFormatter<String>(change ->
+                change.getControlNewText().matches("\\d{0,6}") ? change : null));
+        scanIntervalUnit.getStyleClass().add("settings-combo");
+        scanIntervalUnit.getItems().setAll(ScanIntervalUnit.values());
+        scanIntervalUnit.setValue(ScanIntervalUnit.MINUTES);
+        scanIntervalUnit.setPrefWidth(88);
+        scanIntervalUnit.setMaxWidth(88);
+        scanIntervalField.textProperty().addListener(
+                (obs, oldValue, newValue) -> applyScanIntervalFromInput());
+        scanIntervalUnit.valueProperty().addListener(
+                (obs, oldValue, newValue) -> applyScanIntervalFromInput());
 
         for (TextField field : new TextField[]{
                 webdavUrlField, webdavUsernameField, webdavPasswordField, webdavRootField}) {
@@ -201,6 +230,8 @@ public final class SettingsOverlay extends StackPane {
         card.getChildren().addAll(header, bodyScroll, footer);
         getChildren().add(card);
         setSourceType(SourceType.LOCAL);
+        setScanInterval(0);
+        setNextScan(0, false, false);
     }
 
     public void setOnChooseFolder(Runnable handler) {
@@ -225,6 +256,27 @@ public final class SettingsOverlay extends StackPane {
 
     public void setOnSourceTypeChanged(Consumer<SourceType> handler) {
         onSourceTypeChanged = handler == null ? value -> { } : handler;
+    }
+
+    public void setOnScanIntervalChanged(Consumer<Integer> handler) {
+        onScanIntervalChanged = handler == null ? value -> { } : handler;
+    }
+
+    public void setScanInterval(int minutes) {
+        scanInterval = Math.max(0, Math.min(minutes, AppConfig.MAX_SCAN_INTERVAL_MINUTES));
+        ScanIntervalUnit unit = ScanIntervalUnit.displayUnit(scanInterval);
+        updatingScanInterval = true;
+        scanIntervalField.setText(String.valueOf(scanInterval / unit.minutes));
+        scanIntervalUnit.setValue(unit);
+        updatingScanInterval = false;
+        setScanIntervalStatus(scanIntervalSummaryText(scanInterval), false);
+    }
+
+    public void setNextScan(long nextScanAt, boolean enabled, boolean configured) {
+        this.nextScanAt = nextScanAt;
+        this.nextScanEnabled = enabled;
+        this.nextScanConfigured = configured;
+        updateNextScanLabel();
     }
 
     public void setSourceType(SourceType type) {
@@ -310,6 +362,7 @@ public final class SettingsOverlay extends StackPane {
             scanStatus.setText("正在刮削资料库…");
             scanProgress.setProgress(0);
         }
+        updateNextScanLabel();
         updateConfiguredState();
     }
 
@@ -386,6 +439,85 @@ public final class SettingsOverlay extends StackPane {
 
     public String getDirectoryText() {
         return directoryLabel.getText();
+    }
+
+    private void applyScanIntervalFromInput() {
+        if (updatingScanInterval) {
+            return;
+        }
+        String text = scanIntervalField.getText() == null ? "" : scanIntervalField.getText().strip();
+        if (text.isEmpty()) {
+            return;
+        }
+        int value;
+        try {
+            value = Integer.parseInt(text);
+        } catch (NumberFormatException e) {
+            return;
+        }
+        ScanIntervalUnit unit = scanIntervalUnit.getValue();
+        if (unit == null) {
+            return;
+        }
+        long minutes = (long) value * unit.minutes;
+        if (minutes > AppConfig.MAX_SCAN_INTERVAL_MINUTES) {
+            setScanIntervalStatus("扫描周期不能超过 365 天", true);
+            return;
+        }
+        scanInterval = (int) minutes;
+        setScanIntervalStatus(scanIntervalSummaryText(scanInterval), false);
+        onScanIntervalChanged.accept(scanInterval);
+    }
+
+    private void setScanIntervalStatus(String message, boolean error) {
+        scanIntervalSummary.setText(message);
+        scanIntervalSummary.getStyleClass().remove("settings-error");
+        if (error) {
+            scanIntervalSummary.getStyleClass().add("settings-error");
+        }
+    }
+
+    private void updateNextScanLabel() {
+        if (!nextScanConfigured) {
+            nextScanLabel.setText("下次扫描 · 配置音源后开始");
+            return;
+        }
+        if (!nextScanEnabled) {
+            nextScanLabel.setText("下次扫描 · 未开启定时扫描");
+            return;
+        }
+        if (scanning) {
+            nextScanLabel.setText("下次扫描 · 扫描完成后重新计算");
+            return;
+        }
+        if (nextScanAt <= 0) {
+            nextScanLabel.setText("下次扫描 · 等待首次扫描");
+            return;
+        }
+        if (nextScanAt <= System.currentTimeMillis()) {
+            nextScanLabel.setText("下次扫描 · 即将开始");
+            return;
+        }
+        nextScanLabel.setText("下次扫描 · " + UiUtils.formatScanTime(nextScanAt));
+    }
+
+    private static String scanIntervalSummaryText(int minutes) {
+        if (minutes <= 0) {
+            return "当前：已关闭定时扫描";
+        }
+        if (minutes == 60) {
+            return "当前：每小时";
+        }
+        if (minutes % 60 == 0 && minutes < 1440) {
+            return "当前：每 " + (minutes / 60) + " 小时";
+        }
+        if (minutes == 1440) {
+            return "当前：每天";
+        }
+        if (minutes % 1440 == 0) {
+            return "当前：每 " + (minutes / 1440) + " 天";
+        }
+        return "当前：每 " + minutes + " 分钟";
     }
 
     private void updateSourceVisibility() {
@@ -510,6 +642,23 @@ public final class SettingsOverlay extends StackPane {
 
         sourceSection.getChildren().addAll(sourceChoices, localSourceBox, webDavSourceBox, scanBox);
 
+        // 定时扫描
+        VBox scheduleSection = section("定时扫描",
+                "应用运行期间，按自定义周期自动重新扫描当前音源；正在扫描或设置面板打开时会跳过本次。");
+        Label intervalLabel = UiUtils.label("扫描周期", "settings-field-label");
+        HBox intervalRow = new HBox(8, scanIntervalField, scanIntervalUnit);
+        intervalRow.setAlignment(Pos.CENTER_LEFT);
+        Label intervalHint = UiUtils.label(
+                "填写周期并选择单位后立即生效；0 表示关闭定时扫描，最长 365 天。",
+                "settings-hint");
+        intervalHint.setWrapText(true);
+        HBox nextScanRow = new HBox(7,
+                Icons.view(Icons.Glyph.CLOCK, 13, "settings-meta-icon"), nextScanLabel);
+        nextScanRow.setAlignment(Pos.CENTER_LEFT);
+        nextScanRow.setPadding(new Insets(2, 0, 0, 2));
+        scheduleSection.getChildren().addAll(
+                intervalLabel, intervalRow, scanIntervalSummary, nextScanRow, intervalHint);
+
         // 外观
         VBox appearanceSection = section("外观",
                 "选择浅色或深色主题，界面会立即切换并记住你的选择。");
@@ -540,6 +689,7 @@ public final class SettingsOverlay extends StackPane {
 
         body.getChildren().addAll(
                 sourceSection, divider(),
+                scheduleSection, divider(),
                 appearanceSection, divider(),
                 statsSection, divider(),
                 formatSection);
@@ -618,6 +768,35 @@ public final class SettingsOverlay extends StackPane {
         darkChoice.getStyleClass().remove("selected");
         (current == AppTheme.LIGHT ? lightChoice : darkChoice).getStyleClass().add("selected");
         updatingThemeChoices = false;
+    }
+
+    private enum ScanIntervalUnit {
+        MINUTES("分钟", 1),
+        HOURS("小时", 60),
+        DAYS("天", 1440);
+
+        private final String label;
+        private final int minutes;
+
+        ScanIntervalUnit(String label, int minutes) {
+            this.label = label;
+            this.minutes = minutes;
+        }
+
+        private static ScanIntervalUnit displayUnit(int totalMinutes) {
+            if (totalMinutes > 0 && totalMinutes % DAYS.minutes == 0) {
+                return DAYS;
+            }
+            if (totalMinutes > 0 && totalMinutes % HOURS.minutes == 0) {
+                return HOURS;
+            }
+            return MINUTES;
+        }
+
+        @Override
+        public String toString() {
+            return label;
+        }
     }
 
     private static String formatBytes(long bytes) {
