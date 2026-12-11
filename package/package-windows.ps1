@@ -368,7 +368,8 @@ $commonArgs = @(
     '--main-jar', $jarName,
     '--main-class', 'com.zllcy.music.Launcher',
     '--icon', $iconPath,
-    '--add-modules', 'java.se,jdk.unsupported,jdk.httpserver'
+    # java.se 不包含 SunEC 提供者；缺少 jdk.crypto.ec 时 HTTPS 会在 TLS 握手阶段失败。
+    '--add-modules', 'java.se,jdk.unsupported,jdk.httpserver,jdk.crypto.ec'
 )
 if ($Console) {
     $commonArgs += '--win-console'

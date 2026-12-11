@@ -28,6 +28,9 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.security.cert.CertPathBuilderException;
+import java.security.cert.CertPathValidatorException;
+import java.security.cert.CertificateException;
 import java.time.Duration;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
@@ -103,7 +106,7 @@ public final class WebDavClient {
         } catch (HttpTimeoutException e) {
             throw new IOException("连接 WebDAV 超时");
         } catch (SSLHandshakeException e) {
-            throw new IOException("WebDAV 的 HTTPS 证书校验失败", e);
+            throw tlsError(e);
         }
 
         int status = response.statusCode();
@@ -169,7 +172,7 @@ public final class WebDavClient {
         } catch (HttpTimeoutException e) {
             throw new IOException("连接 WebDAV 超时");
         } catch (SSLHandshakeException e) {
-            throw new IOException("WebDAV 的 HTTPS 证书校验失败", e);
+            throw tlsError(e);
         }
 
         int status = response.statusCode();
@@ -236,7 +239,7 @@ public final class WebDavClient {
         } catch (HttpTimeoutException e) {
             throw new IOException("连接 WebDAV 超时");
         } catch (SSLHandshakeException e) {
-            throw new IOException("WebDAV 的 HTTPS 证书校验失败", e);
+            throw tlsError(e);
         }
         int status = response.statusCode();
         if (status != 207 && status != 200) {
@@ -497,6 +500,18 @@ public final class WebDavClient {
         String token = username + ":" + (password == null ? "" : password);
         return "Basic " + Base64.getEncoder()
                 .encodeToString(token.getBytes(StandardCharsets.UTF_8));
+    }
+
+    /** 区分证书链不受信任和普通的 TLS 握手失败，避免把缺少加密算法误报为证书错误。 */
+    private static IOException tlsError(SSLHandshakeException e) {
+        for (Throwable cause = e.getCause(); cause != null; cause = cause.getCause()) {
+            if (cause instanceof CertificateException
+                    || cause instanceof CertPathValidatorException
+                    || cause instanceof CertPathBuilderException) {
+                return new IOException("WebDAV 的 HTTPS 证书校验失败", e);
+            }
+        }
+        return new IOException("WebDAV 的 HTTPS 握手失败，请检查服务器的 TLS 配置", e);
     }
 
     private static IOException httpError(int status) {
