@@ -16,7 +16,7 @@
   <img alt="Platform Windows" src="https://img.shields.io/badge/Platform-Windows-0078D4?style=flat-square&logo=windows&logoColor=white">
 </p>
 
-界面参考 Apple Music 的三栏布局，使用 Windows 原生标题栏以获得流畅的最小化、最大化和窗口缩放，标题栏配色会跟随浅色 / 深色主题；支持本地曲库扫描与元数据刮削，也可以直接连接标准 WebDAV 服务器读取 NAS 或 OpenList 中的音乐。远程歌曲边下边播，无需等待整首缓存完成；专辑、时长、内嵌封面和同名 LRC 会自动刮削并缓存，主题可即时切换，也可跟随 Windows 系统深浅色设置自动切换。
+界面参考 Apple Music 的三栏布局，采用 Windows 原生标题栏，支持本地目录与 WebDAV（NAS / OpenList）曲库扫描、元数据与 LRC 歌词刮削及远程边下边播。提供浅色 / 深色 / 跟随系统主题，标题栏与窗口外观会自动适配。
 
 ## 界面预览
 
