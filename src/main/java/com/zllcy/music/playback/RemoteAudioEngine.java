@@ -47,7 +47,7 @@ final class RemoteAudioEngine implements AudioEngine {
         this.track = track;
         this.listener = listener;
         this.volume = clampVolume(volume);
-        this.cacheFile = cache.fileFor(track);
+        this.cacheFile = RemoteAudioCache.fileFor(track);
         this.download = new RemoteAudioDownload(cacheFile, track.getFileSize());
         this.cacheHit = cache.isUsable(cacheFile, track);
 

@@ -38,7 +38,6 @@ import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.util.Duration;
 
-import java.util.Locale;
 import java.util.function.Consumer;
 
 /**
@@ -81,6 +80,8 @@ public final class SettingsOverlay extends StackPane {
     private final Button webDavRescanButton = new Button("重新扫描");
     private final Button saveWebDavButton = new Button("保存并扫描");
     private final Label webdavStatus = UiUtils.label("", "settings-meta");
+    private final Label audioCacheLabel = UiUtils.label("音频缓存 · 0 B", "settings-meta");
+    private final Button clearCacheButton = new Button("清理缓存");
     private final Label updateStatus = UiUtils.label("尚未检查更新", "settings-meta");
     private final ProgressBar updateProgress = new ProgressBar(0);
     private final Button checkUpdateButton = new Button("检查更新");
@@ -93,6 +94,7 @@ public final class SettingsOverlay extends StackPane {
     private Runnable onCancelScan = () -> { };
     private Runnable onTestWebDav = () -> { };
     private Runnable onSaveWebDav = () -> { };
+    private Runnable onClearCache = () -> { };
     private Runnable onCheckUpdate = () -> { };
     private Runnable onInstallUpdate = () -> { };
     private Consumer<SourceType> onSourceTypeChanged = value -> { };
@@ -108,6 +110,8 @@ public final class SettingsOverlay extends StackPane {
     private boolean updatingSourceChoice;
     private boolean updatingScanInterval;
     private boolean webDavBusy;
+    private boolean clearingAudioCache;
+    private long audioCacheBytes;
     private Animation activeAnimation;
 
     public SettingsOverlay(ObjectProperty<AppTheme> theme) {
@@ -200,6 +204,8 @@ public final class SettingsOverlay extends StackPane {
         webDavRescanButton.setOnAction(event -> onRescan.run());
         saveWebDavButton.getStyleClass().add("primary-button");
         saveWebDavButton.setOnAction(event -> onSaveWebDav.run());
+        clearCacheButton.getStyleClass().add("secondary-button");
+        clearCacheButton.setOnAction(event -> onClearCache.run());
 
         chooseFolderButton.getStyleClass().add("secondary-button");
         chooseFolderButton.setOnAction(event -> onChooseFolder.run());
@@ -252,6 +258,7 @@ public final class SettingsOverlay extends StackPane {
         setScanInterval(0);
         setNextScan(0, false, false);
         setUpdateState(UpdateState.IDLE, "尚未检查更新", -1);
+        updateAudioCacheDisplay();
     }
 
     public void setOnChooseFolder(Runnable handler) {
@@ -272,6 +279,10 @@ public final class SettingsOverlay extends StackPane {
 
     public void setOnSaveWebDav(Runnable handler) {
         onSaveWebDav = handler == null ? () -> { } : handler;
+    }
+
+    public void setOnClearCache(Runnable handler) {
+        onClearCache = handler == null ? () -> { } : handler;
     }
 
     public void setOnSourceTypeChanged(Consumer<SourceType> handler) {
@@ -421,6 +432,22 @@ public final class SettingsOverlay extends StackPane {
         webdavStatus.setManaged(!text.isBlank());
     }
 
+    public void setAudioCacheSize(long bytes) {
+        audioCacheBytes = Math.max(0, bytes);
+        updateAudioCacheDisplay();
+    }
+
+    public void setClearingCache(boolean clearing) {
+        clearingAudioCache = clearing;
+        updateAudioCacheDisplay();
+    }
+
+    private void updateAudioCacheDisplay() {
+        audioCacheLabel.setText("音频缓存 · " + UiUtils.formatBytes(audioCacheBytes));
+        clearCacheButton.setText(clearingAudioCache ? "正在清理…" : "清理缓存");
+        clearCacheButton.setDisable(clearingAudioCache || audioCacheBytes <= 0);
+    }
+
     public void setDirectory(String directory) {
         directoryBlank = directory == null || directory.isBlank();
         String shown = directoryBlank ? "尚未选择音乐文件夹" : directory;
@@ -432,7 +459,7 @@ public final class SettingsOverlay extends StackPane {
     public void setStats(int tracks, int lyrics, long totalBytes, long lastScanAt) {
         statTracks.setText(String.valueOf(tracks));
         statLyrics.setText(String.valueOf(lyrics));
-        statSize.setText(formatBytes(totalBytes));
+        statSize.setText(UiUtils.formatBytes(totalBytes));
         lastScanLabel.setText(lastScanAt > 0
                 ? "上次刮削 · " + UiUtils.formatScanTime(lastScanAt)
                 : "尚未完成首次刮削");
@@ -720,12 +747,14 @@ public final class SettingsOverlay extends StackPane {
         HBox.setHgrow(passwordField, Priority.ALWAYS);
         HBox webdavActions = new HBox(9, testConnectionButton, webDavRescanButton, saveWebDavButton);
         webdavActions.setAlignment(Pos.CENTER_LEFT);
+        HBox cacheRow = new HBox(10, audioCacheLabel, UiUtils.spacer(), clearCacheButton);
+        cacheRow.setAlignment(Pos.CENTER_LEFT);
         Label webdavHint = UiUtils.label(
                 "支持 Basic Auth 的标准 WebDAV。若地址会先跳转到登录页，请改用最终服务器地址。",
                 "settings-hint");
         webdavHint.setWrapText(true);
         webDavSourceBox = new VBox(9, urlField, rootField, accountRow,
-                webdavActions, webdavStatus, webdavHint);
+                webdavActions, cacheRow, webdavStatus, webdavHint);
 
         sourceSection.getChildren().addAll(sourceChoices, localSourceBox, webDavSourceBox, scanBox);
 
@@ -915,20 +944,4 @@ public final class SettingsOverlay extends StackPane {
         }
     }
 
-    private static String formatBytes(long bytes) {
-        if (bytes <= 0) {
-            return "0 B";
-        }
-        double value = bytes;
-        String[] units = {"B", "KB", "MB", "GB", "TB"};
-        int unit = 0;
-        while (value >= 1024 && unit < units.length - 1) {
-            value /= 1024;
-            unit++;
-        }
-        if (unit == 0) {
-            return bytes + " B";
-        }
-        return String.format(Locale.ROOT, value >= 100 ? "%.0f %s" : "%.1f %s", value, units[unit]);
-    }
 }

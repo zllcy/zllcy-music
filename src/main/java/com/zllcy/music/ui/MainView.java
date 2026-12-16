@@ -15,6 +15,7 @@ import com.zllcy.music.model.PlaybackMode;
 import com.zllcy.music.model.SourceType;
 import com.zllcy.music.model.Track;
 import com.zllcy.music.playback.PlaybackService;
+import com.zllcy.music.playback.RemoteAudioCache;
 import com.zllcy.music.update.UpdateInfo;
 import com.zllcy.music.update.UpdateService;
 import com.zllcy.music.ui.components.LibraryPane;
@@ -123,6 +124,8 @@ public final class MainView extends StackPane implements PlayerUiHost {
     private String updateMessage = "尚未检查更新";
     private double updateProgress = -1;
     private long updateGeneration;
+    private long audioCacheGeneration;
+    private boolean clearingAudioCache;
     private volatile boolean followSystemTheme;
     private boolean initialized;
     private boolean disposed;
@@ -164,6 +167,7 @@ public final class MainView extends StackPane implements PlayerUiHost {
         settingsOverlay.setOnSourceTypeChanged(this::changeSourceType);
         settingsOverlay.setOnTestWebDav(this::testWebDavConnection);
         settingsOverlay.setOnSaveWebDav(this::saveWebDavSettings);
+        settingsOverlay.setOnClearCache(this::clearAudioCache);
         settingsOverlay.setOnScanIntervalChanged(this::setScanInterval);
         settingsOverlay.setOnCheckUpdate(() -> checkForUpdates(false));
         settingsOverlay.setOnInstallUpdate(this::handleUpdateAction);
@@ -241,6 +245,16 @@ public final class MainView extends StackPane implements PlayerUiHost {
         consumeUpdateResult();
         restartAutoScanTask();
         autoScanScheduler.scheduleWithFixedDelay(this::pollSystemTheme, 1, 1, TimeUnit.SECONDS);
+        autoScanScheduler.scheduleWithFixedDelay(() -> {
+            if (disposed) {
+                return;
+            }
+            Platform.runLater(() -> {
+                if (!disposed && settingsOverlay.isOpen() && !clearingAudioCache) {
+                    refreshAudioCacheSize();
+                }
+            });
+        }, 1, 2, TimeUnit.SECONDS);
         scheduleAutoUpdateCheck();
         if (sourceType == SourceType.WEBDAV) {
             loadWebDavLibrary();
@@ -491,7 +505,75 @@ public final class MainView extends StackPane implements PlayerUiHost {
         settingsOverlay.setScanInterval(config.getScanIntervalMinutes());
         updateSettingsStats();
         updateSettingsUpdateState();
+        refreshAudioCacheSize();
         settingsOverlay.open();
+    }
+
+    private void refreshAudioCacheSize() {
+        if (disposed) {
+            return;
+        }
+        long generation = ++audioCacheGeneration;
+        ioExecutor.execute(() -> {
+            long bytes = RemoteAudioCache.sizeBytes();
+            Platform.runLater(() -> {
+                if (!disposed && generation == audioCacheGeneration) {
+                    settingsOverlay.setAudioCacheSize(bytes);
+                }
+            });
+        });
+    }
+
+    private void clearAudioCache() {
+        if (disposed || clearingAudioCache) {
+            return;
+        }
+        clearingAudioCache = true;
+        ++audioCacheGeneration;
+        settingsOverlay.setClearingCache(true);
+        Track current = playback.getCurrentTrack();
+        Path keep = isRemoteTrack(current) ? RemoteAudioCache.fileFor(current) : null;
+        ioExecutor.execute(() -> {
+            RemoteAudioCache.ClearResult result;
+            try {
+                result = RemoteAudioCache.clear(keep);
+            } catch (Throwable error) {
+                result = null;
+            }
+            RemoteAudioCache.ClearResult finalResult = result;
+            Platform.runLater(() -> {
+                if (disposed) {
+                    return;
+                }
+                clearingAudioCache = false;
+                settingsOverlay.setClearingCache(false);
+                if (finalResult == null) {
+                    toastHost.showError("清理音频缓存失败");
+                    refreshAudioCacheSize();
+                    return;
+                }
+                settingsOverlay.setAudioCacheSize(finalResult.remainingBytes());
+                if (finalResult.freedBytes() > 0) {
+                    String message = "已清理音频缓存 " + UiUtils.formatBytes(finalResult.freedBytes());
+                    if (finalResult.keptCurrent()) {
+                        message += "，当前歌曲缓存已保留";
+                    }
+                    toastHost.showSuccess(message);
+                } else if (finalResult.keptCurrent()) {
+                    toastHost.showInfo("当前歌曲缓存已保留，没有其他缓存可清理");
+                } else {
+                    toastHost.showInfo("没有可清理的音频缓存");
+                }
+            });
+        });
+    }
+
+    private static boolean isRemoteTrack(Track track) {
+        if (track == null || track.getLocation() == null) {
+            return false;
+        }
+        String location = track.getLocation().toLowerCase(Locale.ROOT);
+        return location.startsWith("http://") || location.startsWith("https://");
     }
 
     @Override

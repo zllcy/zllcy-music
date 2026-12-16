@@ -139,6 +139,23 @@ public final class UiUtils {
         return value.substring(0, side) + "…" + value.substring(value.length() - side);
     }
 
+    public static String formatBytes(long bytes) {
+        if (bytes <= 0) {
+            return "0 B";
+        }
+        double value = bytes;
+        String[] units = {"B", "KB", "MB", "GB", "TB"};
+        int unit = 0;
+        while (value >= 1024 && unit < units.length - 1) {
+            value /= 1024;
+            unit++;
+        }
+        if (unit == 0) {
+            return bytes + " B";
+        }
+        return String.format(Locale.ROOT, value >= 100 ? "%.0f %s" : "%.1f %s", value, units[unit]);
+    }
+
     public static void setHgrow(Node node) {
         HBox.setHgrow(node, Priority.ALWAYS);
     }

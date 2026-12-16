@@ -20,19 +20,89 @@ import java.util.List;
  * 远程音频的本地缓存。文件名由远程地址哈希得到，后缀沿用歌曲格式；
  * 缓存上限按最后访问时间淘汰，避免长期播放后无限占用磁盘。
  */
-final class RemoteAudioCache {
+public final class RemoteAudioCache {
 
     private static final long MAX_TOTAL_BYTES = 2L * 1024 * 1024 * 1024;
 
-    private final Path directory = AppPaths.audioCacheDirectory();
+    public record ClearResult(long freedBytes, long remainingBytes, int removedFiles, boolean keptCurrent) {
+    }
 
-    Path fileFor(Track track) {
+    private static Path cacheDirectory() {
+        return AppPaths.audioCacheDirectory();
+    }
+
+    public static Path fileFor(Track track) {
         String extension = track.formatKey();
         if (extension.isBlank() || !extension.matches("[a-z0-9]{1,8}")) {
             extension = "audio";
         }
         String hash = sha256(track.getLocation()).substring(0, 40);
-        return directory.resolve(hash + "." + extension);
+        return cacheDirectory().resolve(hash + "." + extension);
+    }
+
+    public static long sizeBytes() {
+        Path directory = cacheDirectory();
+        if (!Files.isDirectory(directory)) {
+            return 0;
+        }
+        long total = 0;
+        try (DirectoryStream<Path> stream = Files.newDirectoryStream(directory)) {
+            for (Path file : stream) {
+                try {
+                    if (Files.isRegularFile(file)) {
+                        total += Files.size(file);
+                    }
+                } catch (IOException ignored) {
+                    // 文件可能刚被播放线程删除，忽略即可。
+                }
+            }
+        } catch (IOException ignored) {
+            // 缓存目录不可读时按 0 显示。
+        }
+        return total;
+    }
+
+    /** 清理缓存目录中的音频文件；当前播放歌曲的缓存通过 keep 保留。 */
+    public static ClearResult clear(Path keep) {
+        Path directory = cacheDirectory();
+        if (!Files.isDirectory(directory)) {
+            return new ClearResult(0, 0, 0, false);
+        }
+        Path keepPath = keep == null ? null : keep.toAbsolutePath().normalize();
+        long freed = 0;
+        long remaining = 0;
+        int removed = 0;
+        boolean kept = false;
+        try (DirectoryStream<Path> stream = Files.newDirectoryStream(directory)) {
+            for (Path file : stream) {
+                try {
+                    if (!Files.isRegularFile(file)) {
+                        continue;
+                    }
+                    long size = Files.size(file);
+                    if (keepPath != null && file.toAbsolutePath().normalize().equals(keepPath)) {
+                        remaining += size;
+                        kept = true;
+                        continue;
+                    }
+                    try {
+                        if (Files.deleteIfExists(file)) {
+                            freed += size;
+                            removed++;
+                        } else {
+                            remaining += size;
+                        }
+                    } catch (IOException e) {
+                        remaining += size;
+                    }
+                } catch (IOException ignored) {
+                    // 忽略扫描期间消失的文件。
+                }
+            }
+        } catch (IOException ignored) {
+            // 目录不可读时返回已清理结果。
+        }
+        return new ClearResult(freed, remaining, removed, kept);
     }
 
     boolean isUsable(Path file, Track track) {
@@ -55,6 +125,7 @@ final class RemoteAudioCache {
     }
 
     void trim(Path keep) {
+        Path directory = cacheDirectory();
         try {
             Files.createDirectories(directory);
         } catch (IOException e) {
