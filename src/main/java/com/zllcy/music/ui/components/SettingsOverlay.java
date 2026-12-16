@@ -367,7 +367,7 @@ public final class SettingsOverlay extends StackPane {
         scanIntervalField.setText(String.valueOf(scanInterval / unit.minutes));
         scanIntervalUnit.setValue(unit);
         updatingScanInterval = false;
-        setScanIntervalStatus(scanIntervalSummaryText(scanInterval), false);
+        setScanIntervalStatus("", false);
     }
 
     public void setNextScan(long nextScanAt, boolean enabled, boolean configured) {
@@ -579,16 +579,20 @@ public final class SettingsOverlay extends StackPane {
             return;
         }
         scanInterval = (int) minutes;
-        setScanIntervalStatus(scanIntervalSummaryText(scanInterval), false);
+        setScanIntervalStatus("", false);
         onScanIntervalChanged.accept(scanInterval);
     }
 
     private void setScanIntervalStatus(String message, boolean error) {
-        scanIntervalSummary.setText(message);
+        String text = message == null ? "" : message;
+        scanIntervalSummary.setText(text);
         scanIntervalSummary.getStyleClass().remove("settings-error");
         if (error) {
             scanIntervalSummary.getStyleClass().add("settings-error");
         }
+        boolean visible = !text.isBlank();
+        scanIntervalSummary.setVisible(visible);
+        scanIntervalSummary.setManaged(visible);
     }
 
     private void updateNextScanLabel() {
@@ -613,25 +617,6 @@ public final class SettingsOverlay extends StackPane {
             return;
         }
         nextScanLabel.setText("下次扫描 · " + UiUtils.formatScanTime(nextScanAt));
-    }
-
-    private static String scanIntervalSummaryText(int minutes) {
-        if (minutes <= 0) {
-            return "当前：已关闭定时扫描";
-        }
-        if (minutes == 60) {
-            return "当前：每小时";
-        }
-        if (minutes % 60 == 0 && minutes < 1440) {
-            return "当前：每 " + (minutes / 60) + " 小时";
-        }
-        if (minutes == 1440) {
-            return "当前：每天";
-        }
-        if (minutes % 1440 == 0) {
-            return "当前：每 " + (minutes / 1440) + " 天";
-        }
-        return "当前：每 " + minutes + " 分钟";
     }
 
     private void updateSourceVisibility() {
@@ -762,18 +747,17 @@ public final class SettingsOverlay extends StackPane {
         VBox scheduleSection = section("定时扫描",
                 "应用运行期间，按自定义周期自动重新扫描当前音源；正在扫描或设置面板打开时会跳过本次。");
         Label intervalLabel = UiUtils.label("扫描周期", "settings-field-label");
-        HBox intervalRow = new HBox(8, scanIntervalField, scanIntervalUnit);
+        HBox nextScanRow = new HBox(7,
+                Icons.view(Icons.Glyph.CLOCK, 13, "settings-meta-icon"), nextScanLabel);
+        nextScanRow.setAlignment(Pos.CENTER_LEFT);
+        HBox intervalRow = new HBox(8, scanIntervalField, scanIntervalUnit, nextScanRow);
         intervalRow.setAlignment(Pos.CENTER_LEFT);
         Label intervalHint = UiUtils.label(
                 "填写周期并选择单位后立即生效；0 表示关闭定时扫描，最长 365 天。",
                 "settings-hint");
         intervalHint.setWrapText(true);
-        HBox nextScanRow = new HBox(7,
-                Icons.view(Icons.Glyph.CLOCK, 13, "settings-meta-icon"), nextScanLabel);
-        nextScanRow.setAlignment(Pos.CENTER_LEFT);
-        nextScanRow.setPadding(new Insets(2, 0, 0, 2));
         scheduleSection.getChildren().addAll(
-                intervalLabel, intervalRow, scanIntervalSummary, nextScanRow, intervalHint);
+                intervalLabel, intervalRow, scanIntervalSummary, intervalHint);
 
         // 自动更新
         VBox updateSection = section("自动更新",
