@@ -52,6 +52,11 @@ public final class AppPaths {
         return home().resolve("audio-cache");
     }
 
+    /** 自动更新的下载包与解压暂存目录，安装成功后会被清理。 */
+    public static Path updatesDirectory() {
+        return home().resolve("updates");
+    }
+
     public static void ensureDirectories() throws IOException {
         Files.createDirectories(home());
         Files.createDirectories(coversDirectory());

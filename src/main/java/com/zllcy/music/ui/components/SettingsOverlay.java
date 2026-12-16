@@ -1,5 +1,6 @@
 package com.zllcy.music.ui.components;
 
+import com.zllcy.music.AppVersion;
 import com.zllcy.music.config.AppConfig;
 import com.zllcy.music.config.AppPaths;
 import com.zllcy.music.library.ScanProgress;
@@ -79,6 +80,10 @@ public final class SettingsOverlay extends StackPane {
     private final Button webDavRescanButton = new Button("重新扫描");
     private final Button saveWebDavButton = new Button("保存并扫描");
     private final Label webdavStatus = UiUtils.label("", "settings-meta");
+    private final Label updateStatus = UiUtils.label("尚未检查更新", "settings-meta");
+    private final ProgressBar updateProgress = new ProgressBar(0);
+    private final Button checkUpdateButton = new Button("检查更新");
+    private final Button installUpdateButton = new Button("下载更新");
     private VBox localSourceBox;
     private VBox webDavSourceBox;
 
@@ -87,6 +92,8 @@ public final class SettingsOverlay extends StackPane {
     private Runnable onCancelScan = () -> { };
     private Runnable onTestWebDav = () -> { };
     private Runnable onSaveWebDav = () -> { };
+    private Runnable onCheckUpdate = () -> { };
+    private Runnable onInstallUpdate = () -> { };
     private Consumer<SourceType> onSourceTypeChanged = value -> { };
     private Consumer<Integer> onScanIntervalChanged = value -> { };
     private SourceType sourceType = SourceType.LOCAL;
@@ -209,6 +216,16 @@ public final class SettingsOverlay extends StackPane {
         scanBox.setVisible(false);
         scanBox.setManaged(false);
 
+        checkUpdateButton.getStyleClass().add("secondary-button");
+        checkUpdateButton.setOnAction(event -> onCheckUpdate.run());
+        installUpdateButton.getStyleClass().add("primary-button");
+        installUpdateButton.setOnAction(event -> onInstallUpdate.run());
+        updateStatus.setWrapText(true);
+        updateProgress.getStyleClass().add("settings-progress");
+        updateProgress.setMaxWidth(Double.MAX_VALUE);
+        updateProgress.setVisible(false);
+        updateProgress.setManaged(false);
+
         card.getStyleClass().add("settings-card");
         card.setPrefWidth(560);
         card.setMinWidth(420);
@@ -232,6 +249,7 @@ public final class SettingsOverlay extends StackPane {
         setSourceType(SourceType.LOCAL);
         setScanInterval(0);
         setNextScan(0, false, false);
+        setUpdateState(UpdateState.IDLE, "尚未检查更新", -1);
     }
 
     public void setOnChooseFolder(Runnable handler) {
@@ -260,6 +278,73 @@ public final class SettingsOverlay extends StackPane {
 
     public void setOnScanIntervalChanged(Consumer<Integer> handler) {
         onScanIntervalChanged = handler == null ? value -> { } : handler;
+    }
+
+    public void setOnCheckUpdate(Runnable handler) {
+        onCheckUpdate = handler == null ? () -> { } : handler;
+    }
+
+    public void setOnInstallUpdate(Runnable handler) {
+        onInstallUpdate = handler == null ? () -> { } : handler;
+    }
+
+    /** 更新界面状态；progress 小于 0 时隐藏进度条，不确定进度可传入 ProgressBar.INDETERMINATE_PROGRESS。 */
+    public void setUpdateState(UpdateState state, String message, double progress) {
+        UpdateState value = state == null ? UpdateState.IDLE : state;
+        updateStatus.setText(message == null ? "" : message);
+        updateStatus.getStyleClass().remove("settings-error");
+        if (value == UpdateState.ERROR) {
+            updateStatus.getStyleClass().add("settings-error");
+        }
+        boolean showProgress = value == UpdateState.DOWNLOADING
+                || value == UpdateState.PREPARING;
+        updateProgress.setVisible(showProgress);
+        updateProgress.setManaged(showProgress);
+        if (showProgress) {
+            updateProgress.setProgress(progress < 0
+                    ? ProgressBar.INDETERMINATE_PROGRESS
+                    : Math.min(1, progress));
+        }
+        checkUpdateButton.setDisable(value == UpdateState.CHECKING
+                || value == UpdateState.DOWNLOADING
+                || value == UpdateState.PREPARING
+                || value == UpdateState.INSTALLING
+                || value == UpdateState.READY);
+        String actionText;
+        boolean actionVisible;
+        boolean actionDisabled = true;
+        switch (value) {
+            case AVAILABLE -> {
+                actionText = "下载更新";
+                actionVisible = true;
+                actionDisabled = false;
+            }
+            case DOWNLOADING -> {
+                actionText = "正在下载…";
+                actionVisible = true;
+            }
+            case PREPARING -> {
+                actionText = "正在准备…";
+                actionVisible = true;
+            }
+            case READY -> {
+                actionText = "重启并更新";
+                actionVisible = true;
+                actionDisabled = false;
+            }
+            case INSTALLING -> {
+                actionText = "正在更新…";
+                actionVisible = true;
+            }
+            default -> {
+                actionText = "";
+                actionVisible = false;
+            }
+        }
+        installUpdateButton.setText(actionText);
+        installUpdateButton.setVisible(actionVisible);
+        installUpdateButton.setManaged(actionVisible);
+        installUpdateButton.setDisable(actionDisabled);
     }
 
     public void setScanInterval(int minutes) {
@@ -584,7 +669,7 @@ public final class SettingsOverlay extends StackPane {
 
     private VBox buildHeader() {
         Label title = UiUtils.label("设置", "settings-title");
-        Label subtitle = UiUtils.label("配置音乐来源、刮削和外观", "settings-subtitle");
+        Label subtitle = UiUtils.label("配置音乐来源、刮削、外观与更新", "settings-subtitle");
         VBox titles = new VBox(2, title, subtitle);
         HBox.setHgrow(titles, Priority.ALWAYS);
         Button close = UiUtils.iconButton(Icons.Glyph.CLOSE, 14, 28, "关闭设置");
@@ -659,6 +744,16 @@ public final class SettingsOverlay extends StackPane {
         scheduleSection.getChildren().addAll(
                 intervalLabel, intervalRow, scanIntervalSummary, nextScanRow, intervalHint);
 
+        // 自动更新
+        VBox updateSection = section("自动更新",
+                "启动后自动检查 GitHub Releases，可在此下载并重启完成更新，用户数据不受影响。");
+        Label currentVersion = UiUtils.label("当前版本 · v" + AppVersion.get(), "settings-meta");
+        HBox updateActions = new HBox(9, checkUpdateButton, installUpdateButton);
+        updateActions.setAlignment(Pos.CENTER_LEFT);
+        VBox updateBox = new VBox(8, currentVersion, updateActions, updateStatus, updateProgress);
+        updateBox.setAlignment(Pos.CENTER_LEFT);
+        updateSection.getChildren().add(updateBox);
+
         // 外观
         VBox appearanceSection = section("外观",
                 "选择浅色或深色主题，界面会立即切换并记住你的选择。");
@@ -690,6 +785,7 @@ public final class SettingsOverlay extends StackPane {
         body.getChildren().addAll(
                 sourceSection, divider(),
                 scheduleSection, divider(),
+                updateSection, divider(),
                 appearanceSection, divider(),
                 statsSection, divider(),
                 formatSection);
@@ -768,6 +864,19 @@ public final class SettingsOverlay extends StackPane {
         darkChoice.getStyleClass().remove("selected");
         (current == AppTheme.LIGHT ? lightChoice : darkChoice).getStyleClass().add("selected");
         updatingThemeChoices = false;
+    }
+
+    public enum UpdateState {
+        IDLE,
+        CHECKING,
+        UP_TO_DATE,
+        AVAILABLE,
+        DOWNLOADING,
+        PREPARING,
+        READY,
+        INSTALLING,
+        ERROR,
+        UNSUPPORTED
     }
 
     private enum ScanIntervalUnit {

@@ -1,5 +1,6 @@
 package com.zllcy.music.ui;
 
+import com.zllcy.music.AppVersion;
 import com.zllcy.music.config.AppConfig;
 import com.zllcy.music.config.ConfigService;
 import com.zllcy.music.library.FavoritesService;
@@ -14,6 +15,8 @@ import com.zllcy.music.model.PlaybackMode;
 import com.zllcy.music.model.SourceType;
 import com.zllcy.music.model.Track;
 import com.zllcy.music.playback.PlaybackService;
+import com.zllcy.music.update.UpdateInfo;
+import com.zllcy.music.update.UpdateService;
 import com.zllcy.music.ui.components.LibraryPane;
 import com.zllcy.music.ui.components.NowPlayingPane;
 import com.zllcy.music.ui.components.PlayerBar;
@@ -35,6 +38,7 @@ import javafx.scene.Node;
 import javafx.scene.Scene;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonBase;
+import javafx.scene.control.ProgressBar;
 import javafx.scene.control.Slider;
 import javafx.scene.control.TextInputControl;
 import javafx.scene.input.KeyCode;
@@ -48,6 +52,8 @@ import javafx.stage.Stage;
 import javafx.util.Duration;
 
 import java.io.File;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -79,6 +85,7 @@ public final class MainView extends StackPane implements PlayerUiHost {
     private final WebDavLibraryService webDavLibraryService = new WebDavLibraryService();
     private final FavoritesService favorites = new FavoritesService();
     private final PlaybackService playback = new PlaybackService();
+    private final UpdateService updateService = new UpdateService();
     private final ExecutorService ioExecutor = Executors.newVirtualThreadPerTaskExecutor();
     private final ScheduledExecutorService autoScanScheduler =
             Executors.newSingleThreadScheduledExecutor(runnable -> {
@@ -109,6 +116,12 @@ public final class MainView extends StackPane implements PlayerUiHost {
     private SourceType sourceType;
     private ScheduledFuture<?> autoScanTask;
     private long lastAutoScanAttemptAt;
+    private UpdateInfo availableUpdate;
+    private UpdateService.PreparedUpdate preparedUpdate;
+    private SettingsOverlay.UpdateState updateState = SettingsOverlay.UpdateState.IDLE;
+    private String updateMessage = "尚未检查更新";
+    private double updateProgress = -1;
+    private long updateGeneration;
     private boolean initialized;
     private boolean disposed;
     private boolean keyboardInstalled;
@@ -147,6 +160,8 @@ public final class MainView extends StackPane implements PlayerUiHost {
         settingsOverlay.setOnTestWebDav(this::testWebDavConnection);
         settingsOverlay.setOnSaveWebDav(this::saveWebDavSettings);
         settingsOverlay.setOnScanIntervalChanged(this::setScanInterval);
+        settingsOverlay.setOnCheckUpdate(() -> checkForUpdates(false));
+        settingsOverlay.setOnInstallUpdate(this::handleUpdateAction);
 
         HBox content = new HBox(sidebar, libraryPane, nowPlayingPane);
         content.getStyleClass().add("content-area");
@@ -212,7 +227,9 @@ public final class MainView extends StackPane implements PlayerUiHost {
             return;
         }
         initialized = true;
+        consumeUpdateResult();
         restartAutoScanTask();
+        scheduleAutoUpdateCheck();
         if (sourceType == SourceType.WEBDAV) {
             loadWebDavLibrary();
         } else {
@@ -461,6 +478,7 @@ public final class MainView extends StackPane implements PlayerUiHost {
         settingsOverlay.setWebDavStatus("", false);
         settingsOverlay.setScanInterval(config.getScanIntervalMinutes());
         updateSettingsStats();
+        updateSettingsUpdateState();
         settingsOverlay.open();
     }
 
@@ -1016,6 +1034,261 @@ public final class MainView extends StackPane implements PlayerUiHost {
         int lyricCount = (int) tracks.stream().filter(Track::hasLyrics).count();
         settingsOverlay.setStats(tracks.size(), lyricCount, bytes, activeLastScanAt());
         updateNextScanDisplay();
+    }
+
+    private void scheduleAutoUpdateCheck() {
+        if (!updateService.canInstall()) {
+            return;
+        }
+        ioExecutor.execute(() -> {
+            try {
+                Thread.sleep(2500);
+            } catch (InterruptedException e) {
+                return;
+            }
+            Platform.runLater(() -> {
+                if (!disposed) {
+                    checkForUpdates(true);
+                }
+            });
+        });
+    }
+
+    private void checkForUpdates(boolean automatic) {
+        if (disposed) {
+            return;
+        }
+        if (automatic && updateState != SettingsOverlay.UpdateState.IDLE) {
+            return;
+        }
+        if (isUpdateBusy() || updateState == SettingsOverlay.UpdateState.READY) {
+            if (!automatic) {
+                toastHost.showInfo(updateState == SettingsOverlay.UpdateState.READY
+                        ? "更新已准备好，点击“重启并更新”即可"
+                        : "正在处理更新，请稍候");
+            }
+            return;
+        }
+        if (automatic && !updateService.canInstall()) {
+            return;
+        }
+        updateState = SettingsOverlay.UpdateState.CHECKING;
+        updateMessage = "正在检查更新…";
+        updateProgress = -1;
+        updateSettingsUpdateState();
+        long generation = ++updateGeneration;
+        ioExecutor.execute(() -> {
+            try {
+                Optional<UpdateInfo> result = updateService.checkForUpdate();
+                Platform.runLater(() -> {
+                    if (disposed || generation != updateGeneration) {
+                        return;
+                    }
+                    updateProgress = -1;
+                    if (result.isPresent()) {
+                        UpdateInfo info = result.get();
+                        availableUpdate = info;
+                        preparedUpdate = null;
+                        if (updateService.canInstall()) {
+                            updateState = SettingsOverlay.UpdateState.AVAILABLE;
+                            updateMessage = "发现新版本 v" + info.version()
+                                    + "，下载后重启即可完成更新";
+                            toastHost.showInfo("发现新版本 v" + info.version()
+                                    + "，可在设置中更新");
+                        } else {
+                            updateState = SettingsOverlay.UpdateState.UNSUPPORTED;
+                            updateMessage = "发现新版本 v" + info.version()
+                                    + "，开发模式不支持自动安装，请前往 GitHub Releases 下载";
+                            if (!automatic) {
+                                toastHost.showInfo("发现新版本 v" + info.version());
+                            }
+                        }
+                    } else {
+                        availableUpdate = null;
+                        preparedUpdate = null;
+                        updateState = SettingsOverlay.UpdateState.UP_TO_DATE;
+                        String current = AppVersion.get();
+                        updateMessage = "当前已是最新版本"
+                                + ("dev".equalsIgnoreCase(current) ? "" : " v" + current);
+                        if (!automatic) {
+                            toastHost.showInfo("当前已是最新版本");
+                        }
+                    }
+                    updateSettingsUpdateState();
+                });
+            } catch (Throwable e) {
+                Platform.runLater(() -> {
+                    if (disposed || generation != updateGeneration) {
+                        return;
+                    }
+                    updateProgress = -1;
+                    if (automatic) {
+                        updateState = SettingsOverlay.UpdateState.IDLE;
+                        updateMessage = "尚未检查更新";
+                    } else {
+                        updateState = SettingsOverlay.UpdateState.ERROR;
+                        updateMessage = "检查更新失败：" + friendlyMessage(e);
+                        toastHost.showError("检查更新失败：" + friendlyMessage(e));
+                    }
+                    updateSettingsUpdateState();
+                });
+            }
+        });
+    }
+
+    private void handleUpdateAction() {
+        if (disposed) {
+            return;
+        }
+        if (updateState == SettingsOverlay.UpdateState.AVAILABLE) {
+            startUpdateDownload();
+        } else if (updateState == SettingsOverlay.UpdateState.READY) {
+            installPreparedUpdate();
+        }
+    }
+
+    private void startUpdateDownload() {
+        UpdateInfo info = availableUpdate;
+        if (disposed || info == null || isUpdateBusy()
+                || updateState != SettingsOverlay.UpdateState.AVAILABLE) {
+            return;
+        }
+        updateState = SettingsOverlay.UpdateState.DOWNLOADING;
+        updateMessage = "正在下载更新 v" + info.version() + "…";
+        updateProgress = 0;
+        updateSettingsUpdateState();
+        long generation = ++updateGeneration;
+        ioExecutor.execute(() -> {
+            try {
+                Path zip = updateService.download(info, (downloaded, total) -> {
+                    Platform.runLater(() -> {
+                        if (disposed || generation != updateGeneration
+                                || updateState != SettingsOverlay.UpdateState.DOWNLOADING) {
+                            return;
+                        }
+                        if (total > 0 && downloaded <= total) {
+                            double ratio = Math.min(1.0, (double) downloaded / total);
+                            updateProgress = ratio;
+                            updateMessage = "正在下载更新 v" + info.version() + " · "
+                                    + (int) Math.round(ratio * 100) + "%";
+                        } else {
+                            updateProgress = ProgressBar.INDETERMINATE_PROGRESS;
+                            updateMessage = "正在下载更新 v" + info.version() + "…";
+                        }
+                        updateSettingsUpdateState();
+                    });
+                });
+                Platform.runLater(() -> {
+                    if (disposed || generation != updateGeneration) {
+                        return;
+                    }
+                    updateState = SettingsOverlay.UpdateState.PREPARING;
+                    updateMessage = "正在准备更新…";
+                    updateProgress = ProgressBar.INDETERMINATE_PROGRESS;
+                    updateSettingsUpdateState();
+                });
+                UpdateService.PreparedUpdate prepared = updateService.prepare(info, zip);
+                Platform.runLater(() -> {
+                    if (disposed || generation != updateGeneration) {
+                        return;
+                    }
+                    preparedUpdate = prepared;
+                    updateState = SettingsOverlay.UpdateState.READY;
+                    updateMessage = "v" + info.version() + " 已下载并通过校验，重启后完成更新";
+                    updateProgress = -1;
+                    updateSettingsUpdateState();
+                    toastHost.showSuccess("更新已准备好，重启即可完成更新");
+                });
+            } catch (Throwable e) {
+                Platform.runLater(() -> {
+                    if (disposed || generation != updateGeneration) {
+                        return;
+                    }
+                    preparedUpdate = null;
+                    updateState = SettingsOverlay.UpdateState.ERROR;
+                    updateMessage = "更新失败：" + friendlyMessage(e);
+                    updateProgress = -1;
+                    updateSettingsUpdateState();
+                    toastHost.showError("更新失败：" + friendlyMessage(e));
+                });
+            }
+        });
+    }
+
+    private void installPreparedUpdate() {
+        UpdateService.PreparedUpdate prepared = preparedUpdate;
+        if (disposed || prepared == null
+                || updateState != SettingsOverlay.UpdateState.READY) {
+            return;
+        }
+        updateState = SettingsOverlay.UpdateState.INSTALLING;
+        updateMessage = "正在重启并更新…";
+        updateProgress = -1;
+        updateSettingsUpdateState();
+        long generation = ++updateGeneration;
+        ioExecutor.execute(() -> {
+            try {
+                updateService.launchInstaller(prepared);
+                Platform.runLater(() -> {
+                    if (disposed || generation != updateGeneration) {
+                        return;
+                    }
+                    try {
+                        shutdown();
+                    } finally {
+                        Platform.exit();
+                    }
+                });
+            } catch (Throwable e) {
+                Platform.runLater(() -> {
+                    if (disposed || generation != updateGeneration) {
+                        return;
+                    }
+                    updateState = SettingsOverlay.UpdateState.ERROR;
+                    updateMessage = "无法启动更新：" + friendlyMessage(e);
+                    updateProgress = -1;
+                    updateSettingsUpdateState();
+                    toastHost.showError("无法启动更新：" + friendlyMessage(e));
+                });
+            }
+        });
+    }
+
+    private boolean isUpdateBusy() {
+        return updateState == SettingsOverlay.UpdateState.CHECKING
+                || updateState == SettingsOverlay.UpdateState.DOWNLOADING
+                || updateState == SettingsOverlay.UpdateState.PREPARING
+                || updateState == SettingsOverlay.UpdateState.INSTALLING;
+    }
+
+    private void updateSettingsUpdateState() {
+        settingsOverlay.setUpdateState(updateState, updateMessage, updateProgress);
+    }
+
+    private void consumeUpdateResult() {
+        Path resultFile = UpdateService.updateResultFile();
+        if (!Files.isRegularFile(resultFile)) {
+            return;
+        }
+        try {
+            String content = Files.readString(resultFile, StandardCharsets.UTF_8)
+                    .replace("\uFEFF", "")
+                    .strip();
+            Files.deleteIfExists(resultFile);
+            if (content.startsWith("OK ")) {
+                String version = content.substring(3).strip();
+                toastHost.showSuccess(version.isBlank() ? "更新完成" : "已更新到 v" + version);
+            } else if (content.startsWith("FAILED ")) {
+                String remainder = content.substring(7).strip();
+                int space = remainder.indexOf(' ');
+                String message = space >= 0 ? remainder.substring(space + 1).strip() : remainder;
+                toastHost.showError(message.isBlank()
+                        ? "自动更新失败，请重新下载更新"
+                        : "更新失败：" + message);
+            }
+        } catch (IOException e) {
+            System.err.println("Cannot read update result: " + e.getMessage());
+        }
     }
 
     private void scheduleConfigSave() {
