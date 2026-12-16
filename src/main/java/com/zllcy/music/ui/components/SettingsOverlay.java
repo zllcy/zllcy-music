@@ -64,6 +64,7 @@ public final class SettingsOverlay extends StackPane {
     private final ToggleGroup themeGroup = new ToggleGroup();
     private final ToggleButton lightChoice;
     private final ToggleButton darkChoice;
+    private final ToggleButton systemChoice;
 
     private final ToggleGroup sourceGroup = new ToggleGroup();
     private final ToggleButton localSourceChoice;
@@ -132,6 +133,7 @@ public final class SettingsOverlay extends StackPane {
 
         lightChoice = createThemeChoice(AppTheme.LIGHT, Icons.Glyph.SUN);
         darkChoice = createThemeChoice(AppTheme.DARK, Icons.Glyph.MOON);
+        systemChoice = createThemeChoice(AppTheme.SYSTEM, Icons.Glyph.MONITOR);
         themeGroup.selectedToggleProperty().addListener((obs, oldToggle, newToggle) -> {
             if (updatingThemeChoices) {
                 return;
@@ -756,8 +758,8 @@ public final class SettingsOverlay extends StackPane {
 
         // 外观
         VBox appearanceSection = section("外观",
-                "选择浅色或深色主题，界面会立即切换并记住你的选择。");
-        HBox themeChoices = new HBox(10, lightChoice, darkChoice);
+                "选择浅色、深色或跟随系统；跟随系统时会随 Windows 深浅色设置自动变化。");
+        HBox themeChoices = new HBox(10, lightChoice, darkChoice, systemChoice);
         themeChoices.setAlignment(Pos.CENTER_LEFT);
         appearanceSection.getChildren().add(themeChoices);
 
@@ -856,13 +858,18 @@ public final class SettingsOverlay extends StackPane {
     private void updateThemeChoices() {
         updatingThemeChoices = true;
         AppTheme current = theme.get() == null ? AppTheme.DARK : theme.get();
-        Toggle target = current == AppTheme.LIGHT ? lightChoice : darkChoice;
+        ToggleButton target = switch (current) {
+            case LIGHT -> lightChoice;
+            case SYSTEM -> systemChoice;
+            default -> darkChoice;
+        };
         if (themeGroup.getSelectedToggle() != target) {
             target.setSelected(true);
         }
         lightChoice.getStyleClass().remove("selected");
         darkChoice.getStyleClass().remove("selected");
-        (current == AppTheme.LIGHT ? lightChoice : darkChoice).getStyleClass().add("selected");
+        systemChoice.getStyleClass().remove("selected");
+        target.getStyleClass().add("selected");
         updatingThemeChoices = false;
     }
 

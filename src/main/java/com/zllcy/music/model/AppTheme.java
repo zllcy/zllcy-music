@@ -4,7 +4,8 @@ import java.util.Locale;
 
 public enum AppTheme {
     DARK("深色", "dark"),
-    LIGHT("浅色", "light");
+    LIGHT("浅色", "light"),
+    SYSTEM("跟随系统", "system");
 
     private final String displayName;
     private final String cssClass;
@@ -28,6 +29,7 @@ public enum AppTheme {
         }
         return switch (value.toLowerCase(Locale.ROOT)) {
             case "light" -> LIGHT;
+            case "system" -> SYSTEM;
             default -> DARK;
         };
     }

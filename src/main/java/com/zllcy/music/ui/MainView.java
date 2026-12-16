@@ -95,6 +95,7 @@ public final class MainView extends StackPane implements PlayerUiHost {
             });
     private final ObservableList<Track> tracks = FXCollections.observableArrayList();
     private final ObjectProperty<LibraryView> activeView = new SimpleObjectProperty<>(LibraryView.ALL);
+    private final ObjectProperty<AppTheme> themePreference;
     private final ObjectProperty<AppTheme> theme;
     private final PauseTransition saveDebounce = new PauseTransition(Duration.millis(420));
     private final ToastHost toastHost = new ToastHost();
@@ -122,6 +123,7 @@ public final class MainView extends StackPane implements PlayerUiHost {
     private String updateMessage = "尚未检查更新";
     private double updateProgress = -1;
     private long updateGeneration;
+    private volatile boolean followSystemTheme;
     private boolean initialized;
     private boolean disposed;
     private boolean keyboardInstalled;
@@ -133,7 +135,10 @@ public final class MainView extends StackPane implements PlayerUiHost {
         this.localLastScanAt = config.getLastScanAt();
         this.webdavLastScanAt = config.getWebdavLastScanAt();
         this.sourceType = SourceType.fromConfig(config.getSourceType());
-        this.theme = new SimpleObjectProperty<>(AppTheme.fromConfig(config.getTheme()));
+        AppTheme preference = AppTheme.fromConfig(config.getTheme());
+        this.themePreference = new SimpleObjectProperty<>(preference);
+        this.followSystemTheme = preference == AppTheme.SYSTEM;
+        this.theme = new SimpleObjectProperty<>(resolveTheme(preference));
         favorites.setAll(config.getFavoriteLocations());
         playback.setInitialState(config.getVolume(), parsePlaybackMode(config.getPlaybackMode()));
 
@@ -152,7 +157,7 @@ public final class MainView extends StackPane implements PlayerUiHost {
         nowPlayingPane = new NowPlayingPane(playback, ioExecutor);
         playerBar = new PlayerBar(playback, favorites);
         playerBar.setOnPlayRequest(this::playOrResume);
-        settingsOverlay = new SettingsOverlay(theme);
+        settingsOverlay = new SettingsOverlay(themePreference);
         settingsOverlay.setOnChooseFolder(this::chooseLibraryFolder);
         settingsOverlay.setOnRescan(this::requestScan);
         settingsOverlay.setOnCancelScan(this::cancelScan);
@@ -180,13 +185,19 @@ public final class MainView extends StackPane implements PlayerUiHost {
         getChildren().addAll(appLayout, settingsOverlay, toastHost);
 
         playback.setErrorHandler((track, message) -> toastHost.showError(message));
-        theme.addListener((obs, oldTheme, newTheme) -> {
-            if (newTheme == null) {
+        themePreference.addListener((obs, oldPreference, newPreference) -> {
+            if (newPreference == null) {
                 return;
             }
-            applyTheme(newTheme);
-            config.setTheme(newTheme.cssClass());
+            followSystemTheme = newPreference == AppTheme.SYSTEM;
+            updateEffectiveTheme(resolveTheme(newPreference));
+            config.setTheme(newPreference.cssClass());
             scheduleConfigSave();
+        });
+        theme.addListener((obs, oldTheme, newTheme) -> {
+            if (newTheme != null) {
+                applyTheme(newTheme);
+            }
         });
         playback.volumeProperty().addListener((obs, oldValue, newValue) -> {
             config.setVolume(newValue.doubleValue());
@@ -229,6 +240,7 @@ public final class MainView extends StackPane implements PlayerUiHost {
         initialized = true;
         consumeUpdateResult();
         restartAutoScanTask();
+        autoScanScheduler.scheduleWithFixedDelay(this::pollSystemTheme, 1, 1, TimeUnit.SECONDS);
         scheduleAutoUpdateCheck();
         if (sourceType == SourceType.WEBDAV) {
             loadWebDavLibrary();
@@ -493,7 +505,37 @@ public final class MainView extends StackPane implements PlayerUiHost {
     }
 
     private void toggleTheme() {
-        theme.set(theme.get() == AppTheme.DARK ? AppTheme.LIGHT : AppTheme.DARK);
+        themePreference.set(theme.get() == AppTheme.DARK ? AppTheme.LIGHT : AppTheme.DARK);
+    }
+
+    private static AppTheme resolveTheme(AppTheme preference) {
+        if (preference == AppTheme.SYSTEM) {
+            return SystemTheme.current();
+        }
+        return preference == null ? AppTheme.DARK : preference;
+    }
+
+    private void updateEffectiveTheme(AppTheme value) {
+        if (value != null && theme.get() != value) {
+            theme.set(value);
+        }
+    }
+
+    private void pollSystemTheme() {
+        if (disposed || !followSystemTheme) {
+            return;
+        }
+        AppTheme current;
+        try {
+            current = SystemTheme.current();
+        } catch (Throwable error) {
+            return;
+        }
+        Platform.runLater(() -> {
+            if (!disposed && followSystemTheme) {
+                updateEffectiveTheme(current);
+            }
+        });
     }
 
     private void applyTheme(AppTheme value) {
@@ -1315,7 +1357,7 @@ public final class MainView extends StackPane implements PlayerUiHost {
     }
 
     private void saveConfigNow() {
-        config.setTheme(theme.get().cssClass());
+        config.setTheme(themePreference.get().cssClass());
         config.setVolume(playback.volumeProperty().get());
         PlaybackMode mode = playback.getPlaybackMode();
         config.setPlaybackMode((mode == null ? PlaybackMode.SHUFFLE : mode).name());
