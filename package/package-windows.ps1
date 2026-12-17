@@ -312,8 +312,8 @@ if ($Installer) {
 
 # ---------- 构建 ----------
 
-[xml]$rootPom = Get-Content -LiteralPath (Join-Path $root 'pom.xml')
-[xml]$desktopPom = Get-Content -LiteralPath (Join-Path $root 'desktop\pom.xml')
+[xml]$rootPom = Get-Content -LiteralPath (Join-Path $root 'pom.xml') -Raw -Encoding UTF8
+[xml]$desktopPom = Get-Content -LiteralPath (Join-Path $root 'desktop\pom.xml') -Raw -Encoding UTF8
 $version = [string]$rootPom.project.version
 $artifactId = [string]$desktopPom.project.artifactId
 if (-not $version -or -not $artifactId) {

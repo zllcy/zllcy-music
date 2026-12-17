@@ -147,7 +147,7 @@ if (-not (Test-Path -LiteralPath $localProperties) -and -not $env:ANDROID_HOME -
     Fail '未找到 Android SDK。请先在 IDEA 的 SDK Manager 中配置 SDK，或创建 android\local.properties 写入 sdk.dir=<SDK 路径>。'
 }
 
-[xml]$rootPom = Get-Content -LiteralPath (Join-Path $root 'pom.xml') -Raw
+[xml]$rootPom = Get-Content -LiteralPath (Join-Path $root 'pom.xml') -Raw -Encoding UTF8
 $version = [string]$rootPom.project.version
 if (-not $version) {
     Fail '无法读取 pom.xml 中的版本号。'
