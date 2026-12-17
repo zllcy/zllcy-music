@@ -17,7 +17,7 @@
   <img alt="Android 8.0+" src="https://img.shields.io/badge/Android-8.0%2B-3DDC84?style=flat-square&logo=android&logoColor=white">
 </p>
 
-ZLLCY MUSIC 是一个支持 Windows 桌面端与 Android 端的跨平台音乐播放器，采用核心层与多端分离的架构：两端共用同一套纯 Java 核心 `core`（配置、曲库扫描、WebDAV 客户端、播放状态机、歌词解析与远程缓存），只针对平台差异实现网络传输、音频引擎与界面层。桌面端基于 JavaFX 21，采用 Apple Music 风格的三栏布局与 Windows 原生标题栏；Android 端使用原生框架构建界面，沿用相同的配色和交互风格，提供迷你播放栏、全屏歌词播放页和前台播放服务。两端均支持本地与 WebDAV（NAS / OpenList）曲库扫描、元数据与 LRC 歌词刮削、远程边下边播，以及浅色 / 深色 / 跟随系统主题。
+ZLLCY MUSIC 是一款支持 Windows 桌面端与 Android 端的跨平台音乐播放器，两端共享核心逻辑，界面与播放能力按平台分别适配。桌面端采用 Apple Music 风格的三栏布局与 Windows 原生标题栏；Android 端提供迷你播放栏、全屏歌词页与前台播放服务。两端均支持本地与 WebDAV（NAS / OpenList）曲库扫描、元数据与 LRC 歌词刮削、远程边下边播，以及浅色 / 深色 / 跟随系统主题。
 
 ## 界面预览
 
