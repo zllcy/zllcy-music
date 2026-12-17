@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 基础主题：配色由 Activity 按浅色 / 深色 / 跟随系统在运行时应用。 -->
+    <style name="AppTheme" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowActionModeOverlay">true</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowBackground">#161319</item>
+        <item name="android:colorAccent">#F45B87</item>
+        <item name="android:colorControlActivated">#F45B87</item>
+        <item name="android:colorControlHighlight">#33F45B87</item>
+        <item name="android:colorPrimary">#161319</item>
+        <item name="android:colorPrimaryDark">#161319</item>
+        <item name="android:textColorPrimary">#F7F3F9</item>
+        <item name="android:textColorSecondary">#B9B0C3</item>
+    </style>
+</resources>

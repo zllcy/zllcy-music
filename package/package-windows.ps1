@@ -5,7 +5,7 @@
 .DESCRIPTION
     使用 Maven 构建项目，再通过 JDK 21 自带的 jpackage 生成：
       - 免安装便携版：dist\ZLLCY MUSIC\ZLLCY MUSIC.exe（自带 Java 运行时）
-      - 便携版压缩包：dist\ZLLCY-MUSIC-<版本>-windows-x64.zip
+      - 便携版压缩包：dist\ZLLCY MUSIC-<版本>-windows-x64.zip
     指定 -Installer 时，还会生成 EXE 安装包（需要 WiX Toolset v3）。
 
 .PARAMETER Installer
@@ -312,28 +312,26 @@ if ($Installer) {
 
 # ---------- 构建 ----------
 
-[xml]$pom = Get-Content -LiteralPath (Join-Path $root 'pom.xml')
-$version = [string]$pom.project.version
-$artifactId = [string]$pom.project.artifactId
+[xml]$rootPom = Get-Content -LiteralPath (Join-Path $root 'pom.xml')
+[xml]$desktopPom = Get-Content -LiteralPath (Join-Path $root 'desktop\pom.xml')
+$version = [string]$rootPom.project.version
+$artifactId = [string]$desktopPom.project.artifactId
 if (-not $version -or -not $artifactId) {
     Fail '无法读取 pom.xml 中的版本号或 artifactId。'
 }
 $jarName = "$artifactId-$version.jar"
+$desktopTarget = Join-Path $root 'desktop\target'
 
-Write-Step "构建 $appName $version"
+Write-Step "构建 $appName $version（Windows 版本）"
 Invoke-Native -FilePath $mvn -Arguments @('-B', '-DskipTests', 'clean', 'package')
 
 Write-Step '复制应用与运行时依赖'
 New-Item -ItemType Directory -Force -Path $inputDir | Out-Null
-Copy-Item -LiteralPath (Join-Path $root "target\$jarName") -Destination $inputDir
-Invoke-Native -FilePath $mvn -Arguments @(
-    '-B', '-DskipTests', 'dependency:copy-dependencies',
-    '-DincludeScope=runtime',
-    "-DoutputDirectory=$inputDir"
-)
+Copy-Item -LiteralPath (Join-Path $desktopTarget $jarName) -Destination $inputDir
+Copy-Item -Path (Join-Path $desktopTarget 'lib\*.jar') -Destination $inputDir
 
 Write-Step '生成应用图标'
-$iconResources = Join-Path $root 'src\main\resources\com\zllcy\music\images'
+$iconResources = Join-Path $root 'desktop\src\main\resources\com\zllcy\music\images'
 $iconFiles = @()
 foreach ($size in @(16, 20, 24, 32, 40, 48, 64, 128, 256)) {
     $candidate = Join-Path $iconResources "app-icon-$size.png"
@@ -342,7 +340,7 @@ foreach ($size in @(16, 20, 24, 32, 40, 48, 64, 128, 256)) {
     }
 }
 if ($iconFiles.Count -eq 0) {
-    Fail '未找到应用图标 PNG（src\main\resources\com\zllcy\music\images）。'
+    Fail '未找到应用图标 PNG（desktop\src\main\resources\com\zllcy\music\images）。'
 }
 New-AppIcon -PngFiles $iconFiles -OutputPath $iconPath
 
@@ -385,7 +383,7 @@ if (-not (Test-Path -LiteralPath $exePath)) {
 
 if (-not $NoZip) {
     Write-Step '压缩便携版'
-    $zipPath = Join-Path $distDir "ZLLCY-MUSIC-$version-windows-x64.zip"
+    $zipPath = Join-Path $distDir "ZLLCY MUSIC-$version-windows-x64.zip"
     if (Test-Path -LiteralPath $zipPath) {
         Remove-Item -LiteralPath $zipPath -Force
     }
