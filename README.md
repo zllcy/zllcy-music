@@ -60,26 +60,32 @@ ZLLCY MUSIC 是一款支持 Windows 桌面端与 Android 端的跨平台音乐�
 
 ## 下载安装
 
+前往 [GitHub Releases](https://github.com/zllcy/zllcy-music/releases) 下载最新版本，按平台选择对应文件：
+
+| 平台 | 系统要求 | 下载文件 |
+| --- | --- | --- |
+| Windows | Windows 10 / 11 x64 | `ZLLCY MUSIC-<版本>-windows-x64.zip` |
+| Android | Android 8.0（API 26）及以上 | `ZLLCY MUSIC-<版本>-android-universal.apk` |
+
 ### Windows 桌面端
 
-前往 [GitHub Releases](https://github.com/zllcy/zllcy-music/releases) 下载最新版本，发布页提供 Windows x64 便携版：
-
-```text
-ZLLCY MUSIC-<版本>-windows-x64.zip
-```
-
-1. 下载压缩包并解压到任意目录；
-2. 双击解压目录中的 `ZLLCY MUSIC.exe` 启动，无需安装 Java；
+1. 下载 `ZLLCY MUSIC-<版本>-windows-x64.zip` 并解压到任意目录；
+2. 双击解压目录中的 `ZLLCY MUSIC.exe` 启动，压缩包已自带 Java 运行时，无需安装 JDK、JavaFX 或其他依赖；
 3. 如需桌面入口，可右键 `ZLLCY MUSIC.exe` 创建快捷方式并放到桌面；
-4. 升级时可在设置「自动更新」中下载并重启更新，也可手动解压新版；配置、收藏和缓存保存在 `%USERPROFILE%\.zllcy-music`，不会丢失。
+4. 升级方式：在应用「设置 → 自动更新」中下载并重启更新，也可以下载新版压缩包手动替换；配置、收藏和缓存保存在 `%USERPROFILE%\.zllcy-music`，不会丢失。
 
-适用于 Windows 10 / 11 x64，压缩包已自带 Java 运行时，无需单独安装 JDK 或 JavaFX。首次启动时如果 Windows SmartScreen 提示「未知发布者」，请确认文件来自本项目的 Releases 页面，然后选择「更多信息」→「仍要运行」。
+首次启动时如果 Windows SmartScreen 提示「未知发布者」，请确认文件来自本项目的 Releases 页面，然后选择「更多信息」→「仍要运行」。
 
-启动后可按下方「使用」章节配置本地音乐文件夹或 WebDAV 曲库。
+启动后按下方「使用」章节配置本地音乐文件夹或 WebDAV 曲库即可。
 
 ### Android 端
 
-Android 端支持 Android 8.0（API 26）及以上设备。当前可从源码构建测试签名发布版 APK（见「从源码运行 · Android 端」或「打包 Android APK」）；也可在设置中的「检查更新」里直接下载新 APK 并调起系统安装器，首次更新时需允许本应用安装未知应用。
+1. 下载 `ZLLCY MUSIC-<版本>-android-universal.apk`，传到手机后点击安装；也可以通过 `adb install "ZLLCY MUSIC-<版本>-android-universal.apk"` 安装；
+2. 首次安装时需在系统提示中允许当前应用（浏览器或文件管理器）「安装未知应用」；
+3. 安装完成后打开应用，按下方「使用」章节的 Android 端说明配置本地文件夹或 WebDAV 曲库；
+4. 升级方式：在应用「设置 → 自动更新 → 检查更新」中直接下载新版本并拉起系统安装器，或手动安装新版 APK；配置、收藏和缓存保存在应用私有目录，不会丢失。
+
+APK 为通用包，单个文件支持所有 CPU 架构。若手机曾安装早期调试版，由于签名不同需先卸载旧版再安装，可用 `adb uninstall -k com.zllcy.music` 尝试保留应用数据。Android 13 及以上首次播放时会请求通知权限，用于显示媒体通知。
 
 ## 环境要求
 
