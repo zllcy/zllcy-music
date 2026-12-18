@@ -683,7 +683,7 @@ public final class SettingsOverlay extends StackPane {
 
     private VBox buildHeader() {
         Label title = UiUtils.label("设置", "settings-title");
-        Label subtitle = UiUtils.label("配置音乐来源、刮削、外观与更新", "settings-subtitle");
+        Label subtitle = UiUtils.label("配置音源、外观与更新", "settings-subtitle");
         VBox titles = new VBox(2, title, subtitle);
         HBox.setHgrow(titles, Priority.ALWAYS);
         Button close = UiUtils.iconButton(Icons.Glyph.CLOSE, 14, 28, "关闭设置");
@@ -702,7 +702,7 @@ public final class SettingsOverlay extends StackPane {
 
         // 音乐来源
         VBox sourceSection = section("音乐来源",
-                "从本地文件夹或标准 WebDAV 服务器读取音乐，扫描后统一显示在资料库中。");
+                "选择本地文件夹或 WebDAV 作为音源。");
         HBox sourceChoices = new HBox(10, localSourceChoice, webDavSourceChoice);
         sourceChoices.setAlignment(Pos.CENTER_LEFT);
 
@@ -735,7 +735,7 @@ public final class SettingsOverlay extends StackPane {
         HBox cacheRow = new HBox(10, audioCacheLabel, UiUtils.spacer(), clearCacheButton);
         cacheRow.setAlignment(Pos.CENTER_LEFT);
         Label webdavHint = UiUtils.label(
-                "支持 Basic Auth 的标准 WebDAV。若地址会先跳转到登录页，请改用最终服务器地址。",
+                "需支持 Basic Auth；地址有跳转时请填写最终地址。",
                 "settings-hint");
         webdavHint.setWrapText(true);
         webDavSourceBox = new VBox(9, urlField, rootField, accountRow,
@@ -745,7 +745,7 @@ public final class SettingsOverlay extends StackPane {
 
         // 定时扫描
         VBox scheduleSection = section("定时扫描",
-                "应用运行期间，按自定义周期自动重新扫描当前音源；正在扫描或设置面板打开时会跳过本次。");
+                "应用运行期间按周期自动扫描当前音源。");
         Label intervalLabel = UiUtils.label("扫描周期", "settings-field-label");
         HBox nextScanRow = new HBox(7,
                 Icons.view(Icons.Glyph.CLOCK, 13, "settings-meta-icon"), nextScanLabel);
@@ -753,7 +753,7 @@ public final class SettingsOverlay extends StackPane {
         HBox intervalRow = new HBox(8, scanIntervalField, scanIntervalUnit, nextScanRow);
         intervalRow.setAlignment(Pos.CENTER_LEFT);
         Label intervalHint = UiUtils.label(
-                "填写周期并选择单位后立即生效；0 表示关闭定时扫描，最长 365 天。",
+                "修改后立即生效，0 为关闭，最长 365 天。",
                 "settings-hint");
         intervalHint.setWrapText(true);
         scheduleSection.getChildren().addAll(
@@ -761,7 +761,7 @@ public final class SettingsOverlay extends StackPane {
 
         // 自动更新
         VBox updateSection = section("自动更新",
-                "启动后自动检查 GitHub Releases，可在此下载并重启完成更新，用户数据不受影响。");
+                "启动时自动检查更新，可直接下载并安装。");
         Label currentVersion = UiUtils.label("当前版本 · v" + AppVersion.get(), "settings-meta");
         HBox updateActions = new HBox(9, checkUpdateButton, installUpdateButton);
         updateActions.setAlignment(Pos.CENTER_LEFT);
@@ -771,7 +771,7 @@ public final class SettingsOverlay extends StackPane {
 
         // 外观
         VBox appearanceSection = section("外观",
-                "选择浅色、深色或跟随系统；跟随系统时会随 Windows 深浅色设置自动变化。");
+                "跟随系统时自动切换浅色 / 深色。");
         HBox themeChoices = new HBox(10, lightChoice, darkChoice, systemChoice);
         themeChoices.setAlignment(Pos.CENTER_LEFT);
         appearanceSection.getChildren().add(themeChoices);
@@ -792,8 +792,8 @@ public final class SettingsOverlay extends StackPane {
 
         // 格式说明
         VBox formatSection = section("关于格式",
-                "可直接播放 MP3、M4A、M4B、AAC、WAV、AIFF 和 FLAC；FLAC 直接解码播放，不会生成转码缓存。OGG、OPUS、WMA 仍会被刮削和展示，但暂时无法播放。");
-        Label hint = UiUtils.label("歌词文件与歌曲同名，放在同一文件夹即可，例如：晴天.mp3 + 晴天.lrc。", "settings-hint");
+                "MP3、M4A、AAC、WAV、FLAC 等可播放；OGG、OPUS、WMA 仅展示。");
+        Label hint = UiUtils.label("歌词与歌曲同名，放在同一目录即可（如 晴天.lrc）。", "settings-hint");
         hint.setWrapText(true);
         formatSection.getChildren().add(hint);
 

@@ -35,7 +35,7 @@ import com.zllcy.music.util.TextUtils;
 import java.util.List;
 
 /**
- * 全屏设置页：音乐来源（本地文件夹 / WebDAV）、定时扫描、自动更新、外观、资料库概览与格式说明。
+ * 全屏设置页：音乐来源（本地文件夹 / WebDAV）、定时扫描、自动更新、外观与资料库概览。
  * 面板不直接读写配置文件，所有状态变更都通过 MusicController 完成。
  */
 public final class SettingsPage extends LinearLayout {
@@ -138,12 +138,6 @@ public final class SettingsPage extends LinearLayout {
         TextView titleView = Ui.text(context, "设置", 20f, palette.textPrimary, true);
         headerTitles.addView(titleView, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-        TextView subtitleView = Ui.text(context, "配置音乐来源、刮削、外观与更新",
-                11.5f, palette.textSecondary);
-        LinearLayout.LayoutParams subtitleParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        subtitleParams.topMargin = Ui.dp(context, 2);
-        headerTitles.addView(subtitleView, subtitleParams);
         LinearLayout.LayoutParams headerTitlesParams = new LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
         headerTitlesParams.rightMargin = Ui.dp(context, 8);
@@ -172,8 +166,7 @@ public final class SettingsPage extends LinearLayout {
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
         // ============ 音乐来源 ============
-        LinearLayout sourceSection = createSection("音乐来源",
-                "从本地文件夹或标准 WebDAV 服务器读取音乐，扫描后统一显示在资料库中。");
+        LinearLayout sourceSection = createSection("音乐来源");
 
         LinearLayout sourceChoices = new LinearLayout(context);
         sourceChoices.setOrientation(HORIZONTAL);
@@ -319,8 +312,6 @@ public final class SettingsPage extends LinearLayout {
         webdavStatusLabel.setVisibility(GONE);
         addSpaced(webDavSourceBox, webdavStatusLabel, 4);
 
-        addSpaced(webDavSourceBox, hintLabel(
-                "支持 Basic Auth 的标准 WebDAV。若地址会先跳转到登录页，请改用最终服务器地址。"), 8);
         addToSection(sourceSection, webDavSourceBox, 10);
 
         // 扫描状态框
@@ -367,9 +358,8 @@ public final class SettingsPage extends LinearLayout {
         addToSection(sourceSection, scanBox, 10);
 
         // ============ 定时扫描 ============
-        LinearLayout scheduleSection = createSection("定时扫描",
-                "应用运行期间，按自定义周期自动重新扫描当前音源；正在扫描或设置面板打开时会跳过本次。");
-        addToSection(scheduleSection, fieldLabel("扫描周期"), 10);
+        LinearLayout scheduleSection = createSection("定时扫描");
+        addToSection(scheduleSection, fieldLabel("扫描周期（0 关闭）"), 10);
 
         LinearLayout intervalRow = new LinearLayout(context);
         intervalRow.setOrientation(HORIZONTAL);
@@ -428,12 +418,8 @@ public final class SettingsPage extends LinearLayout {
         scanIntervalStatusLabel.setVisibility(GONE);
         addToSection(scheduleSection, scanIntervalStatusLabel, 6);
 
-        addToSection(scheduleSection, hintLabel(
-                "填写周期并选择单位后立即生效；0 表示关闭定时扫描，最长 365 天。"), 8);
-
         // ============ 自动更新 ============
-        LinearLayout updateSection = createSection("自动更新",
-                "启动后自动检查 GitHub Releases，发现新版本后可直接在应用内下载并安装，用户数据不受影响。");
+        LinearLayout updateSection = createSection("自动更新");
         TextView currentVersion = Ui.text(context,
                 "当前版本 · v" + AppVersion.get(), 12f, palette.textSecondary);
         addToSection(updateSection, currentVersion, 10);
@@ -465,8 +451,7 @@ public final class SettingsPage extends LinearLayout {
         addToSection(updateSection, updateStatusLabel, 6);
 
         // ============ 外观 ============
-        LinearLayout appearanceSection = createSection("外观",
-                "选择浅色、深色或跟随系统；跟随系统时会随系统深浅色设置自动变化。");
+        LinearLayout appearanceSection = createSection("外观");
         LinearLayout themeChoices = new LinearLayout(context);
         themeChoices.setOrientation(HORIZONTAL);
         lightChoice = createChoiceButton(ThemePreference.LIGHT.label());
@@ -481,7 +466,7 @@ public final class SettingsPage extends LinearLayout {
         addToSection(appearanceSection, themeChoices, 10);
 
         // ============ 资料库概览 ============
-        LinearLayout statsSection = createSection("资料库概览", null);
+        LinearLayout statsSection = createSection("资料库概览");
         LinearLayout statRow = new LinearLayout(context);
         statRow.setOrientation(HORIZONTAL);
         statTracks = statValue();
@@ -506,18 +491,11 @@ public final class SettingsPage extends LinearLayout {
         lastScanRow.addView(lastScanLabel, lastScanParams);
         addToSection(statsSection, lastScanRow, 10);
 
-        // ============ 关于格式 ============
-        LinearLayout formatSection = createSection("关于格式",
-                "可直接播放 MP3、M4A、M4B、AAC、WAV、AIFF 和 FLAC；OGG、OPUS、WMA 仍会被刮削和展示，但暂时无法播放。");
-        addToSection(formatSection, hintLabel(
-                "歌词文件与歌曲同名，放在同一文件夹即可，例如：晴天.mp3 + 晴天.lrc。"), 9);
-
         addBodySection(sourceSection, true);
         addBodySection(scheduleSection, true);
         addBodySection(updateSection, true);
         addBodySection(appearanceSection, true);
-        addBodySection(statsSection, true);
-        addBodySection(formatSection, false);
+        addBodySection(statsSection, false);
 
         // 底部固定栏
         View footerDivider = new View(context);
@@ -571,20 +549,12 @@ public final class SettingsPage extends LinearLayout {
     // 界面构建辅助
     // ------------------------------------------------------------------
 
-    private LinearLayout createSection(String title, String description) {
+    private LinearLayout createSection(String title) {
         LinearLayout section = new LinearLayout(context);
         section.setOrientation(VERTICAL);
         TextView titleView = Ui.text(context, title, 13.5f, palette.textPrimary, true);
         section.addView(titleView, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-        if (!TextUtils.isBlank(description)) {
-            TextView descView = Ui.text(context, description, 11.5f, palette.textSecondary);
-            descView.setLineSpacing(Ui.dp(context, 2), 1f);
-            LinearLayout.LayoutParams descParams = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            descParams.topMargin = Ui.dp(context, 4);
-            section.addView(descView, descParams);
-        }
         return section;
     }
 
@@ -619,12 +589,6 @@ public final class SettingsPage extends LinearLayout {
 
     private TextView fieldLabel(String text) {
         return Ui.medium(context, text, 11f, palette.textSecondary);
-    }
-
-    private TextView hintLabel(String text) {
-        TextView view = Ui.text(context, text, 11f, palette.textTertiary);
-        view.setLineSpacing(Ui.dp(context, 2), 1f);
-        return view;
     }
 
     private LinearLayout labeledField(String label, View field) {
