@@ -798,11 +798,11 @@ public final class SettingsOverlay extends StackPane {
         formatSection.getChildren().add(hint);
 
         body.getChildren().addAll(
+                appearanceSection, divider(),
                 sourceSection, divider(),
+                statsSection, divider(),
                 scheduleSection, divider(),
                 updateSection, divider(),
-                appearanceSection, divider(),
-                statsSection, divider(),
                 formatSection);
         return body;
     }

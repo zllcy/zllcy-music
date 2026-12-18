@@ -12,6 +12,7 @@ import android.text.TextWatcher;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewTreeObserver;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.ImageView;
@@ -491,11 +492,11 @@ public final class SettingsPage extends LinearLayout {
         lastScanRow.addView(lastScanLabel, lastScanParams);
         addToSection(statsSection, lastScanRow, 10);
 
-        addBodySection(sourceSection, true);
-        addBodySection(scheduleSection, true);
-        addBodySection(updateSection, true);
         addBodySection(appearanceSection, true);
-        addBodySection(statsSection, false);
+        addBodySection(sourceSection, true);
+        addBodySection(statsSection, true);
+        addBodySection(scheduleSection, true);
+        addBodySection(updateSection, false);
 
         // 底部固定栏
         View footerDivider = new View(context);
@@ -745,6 +746,27 @@ public final class SettingsPage extends LinearLayout {
         refreshAudioCache();
         refreshUpdateState();
         updateControlStates();
+    }
+
+    /** 返回设置内容的当前滚动位置，用于重建页面时恢复。 */
+    public int scrollY() {
+        return bodyScroll.getScrollY();
+    }
+
+    /** 在页面完成布局后恢复滚动位置。 */
+    public void restoreScrollPosition(int scrollY) {
+        if (scrollY <= 0) {
+            return;
+        }
+        bodyScroll.getViewTreeObserver().addOnPreDrawListener(
+                new ViewTreeObserver.OnPreDrawListener() {
+                    @Override
+                    public boolean onPreDraw() {
+                        bodyScroll.getViewTreeObserver().removeOnPreDrawListener(this);
+                        bodyScroll.scrollTo(0, scrollY);
+                        return true;
+                    }
+                });
     }
 
     /** 页面展示时启动下次扫描时间的倒计时刷新。 */

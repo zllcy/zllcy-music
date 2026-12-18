@@ -19,6 +19,7 @@ import android.view.ViewOutlineProvider;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
+import android.view.animation.PathInterpolator;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -47,10 +48,18 @@ public final class MainActivity extends Activity {
     private static final int REQUEST_PICK_FOLDER = 1001;
     private static final int REQUEST_NOTIFICATIONS = 1002;
 
+    private static final long PAGE_ENTER_DURATION_MS = 280L;
+    private static final long PAGE_EXIT_DURATION_MS = 220L;
+    private static final PathInterpolator PAGE_ENTER_INTERPOLATOR =
+            new PathInterpolator(0.2f, 0f, 0f, 1f);
+    private static final PathInterpolator PAGE_EXIT_INTERPOLATOR =
+            new PathInterpolator(0.3f, 0f, 1f, 1f);
+
     private static final String STATE_PAGE = "page";
     private static final String STATE_LIBRARY_VIEW = "library_view";
     private static final String STATE_LIBRARY_QUERY = "library_query";
     private static final String STATE_NOTIFICATION_ASKED = "notification_asked";
+    private static final String STATE_SETTINGS_SCROLL = "settings_scroll";
 
     private enum Page {
         LIBRARY,
@@ -72,6 +81,7 @@ public final class MainActivity extends Activity {
     private Page pageBeforeSettings = Page.LIBRARY;
     private boolean notificationPermissionAsked;
     private boolean pendingInstallPermission;
+    private long pageTransitionGeneration;
 
     private final MusicController.Listener controllerListener = new MusicController.Listener() {
         @Override
@@ -171,12 +181,14 @@ public final class MainActivity extends Activity {
         Page initialPage = Page.LIBRARY;
         LibraryView initialView = LibraryView.ALL;
         String initialQuery = "";
+        int savedSettingsScroll = 0;
         if (savedInstanceState != null) {
             initialPage = parsePage(savedInstanceState.getString(STATE_PAGE), Page.LIBRARY);
             initialView = parseLibraryView(savedInstanceState.getString(STATE_LIBRARY_VIEW));
             String savedQuery = savedInstanceState.getString(STATE_LIBRARY_QUERY);
             initialQuery = savedQuery == null ? "" : savedQuery;
             notificationPermissionAsked = savedInstanceState.getBoolean(STATE_NOTIFICATION_ASKED, false);
+            savedSettingsScroll = savedInstanceState.getInt(STATE_SETTINGS_SCROLL, 0);
         }
 
         buildUi();
@@ -190,7 +202,10 @@ public final class MainActivity extends Activity {
             settingsPage.prepareForOpen();
         }
         page = Page.LIBRARY;
-        showPage(initialPage);
+        showPage(initialPage, false);
+        if (initialPage == Page.SETTINGS && savedSettingsScroll > 0) {
+            settingsPage.restoreScrollPosition(savedSettingsScroll);
+        }
 
         registerPredictiveBack();
     }
@@ -357,25 +372,180 @@ public final class MainActivity extends Activity {
     // ------------------------------------------------------------------
 
     private void showPage(Page next) {
+        showPage(next, true);
+    }
+
+    private void showPage(Page next, boolean animate) {
         if (next == null) {
             next = Page.LIBRARY;
         }
-        if (page == Page.SETTINGS && next != Page.SETTINGS) {
+        Page previous = page;
+        if (!animate || next == previous) {
+            pageTransitionGeneration++;
+            resetPageAnimations();
+            if (previous == Page.SETTINGS && next != Page.SETTINGS) {
+                settingsPage.onPageHidden();
+            }
+            page = next;
+            applyPageVisibility(next);
+            root.setBackgroundColor(pageBackground(next));
+            onPageShown(next);
+            return;
+        }
+
+        if (previous == Page.SETTINGS) {
             settingsPage.onPageHidden();
         }
+        long generation = ++pageTransitionGeneration;
+        resetPageAnimations();
         page = next;
-        mainColumn.setVisibility(next == Page.LIBRARY ? View.VISIBLE : View.GONE);
-        nowPlayingPage.setVisibility(next == Page.NOW_PLAYING ? View.VISIBLE : View.GONE);
-        settingsPage.setVisibility(next == Page.SETTINGS ? View.VISIBLE : View.GONE);
-        root.setBackgroundColor(next == Page.NOW_PLAYING ? palette.nowPlayingBg : palette.contentBg);
+        View previousView = pageView(previous);
+        View nextView = pageView(next);
+        View hiddenView = pageView(thirdPage(previous, next));
+        if (hiddenView != null) {
+            hiddenView.setVisibility(View.GONE);
+        }
+        previousView.setVisibility(View.VISIBLE);
+        nextView.setVisibility(View.VISIBLE);
+        root.setBackgroundColor(pageBackground(next));
+        onPageShown(next);
+
+        int width = pageWidth(nextView);
+        int height = pageHeight(nextView);
         if (next == Page.SETTINGS) {
-            settingsPage.onPageShown();
+            // 设置页从右侧滑入。
+            nextView.setTranslationX(width);
+            nextView.animate()
+                    .translationX(0f)
+                    .setDuration(PAGE_ENTER_DURATION_MS)
+                    .setInterpolator(PAGE_ENTER_INTERPOLATOR)
+                    .withLayer()
+                    .withEndAction(() -> finishPageTransition(generation, previousView, nextView))
+                    .start();
+        } else if (previous == Page.SETTINGS) {
+            // 关闭设置页时向右滑出，露出之前的页面。
+            previousView.animate()
+                    .translationX(width)
+                    .setDuration(PAGE_EXIT_DURATION_MS)
+                    .setInterpolator(PAGE_EXIT_INTERPOLATOR)
+                    .withLayer()
+                    .withEndAction(() -> finishPageTransition(generation, previousView, nextView))
+                    .start();
         } else if (next == Page.NOW_PLAYING) {
+            // 正在播放页从底部滑入。
+            nextView.setTranslationY(height);
+            nextView.animate()
+                    .translationY(0f)
+                    .setDuration(PAGE_ENTER_DURATION_MS)
+                    .setInterpolator(PAGE_ENTER_INTERPOLATOR)
+                    .withLayer()
+                    .withEndAction(() -> finishPageTransition(generation, previousView, nextView))
+                    .start();
+        } else if (previous == Page.NOW_PLAYING) {
+            // 返回资料库时向下滑出正在播放页。
+            previousView.animate()
+                    .translationY(height)
+                    .setDuration(PAGE_EXIT_DURATION_MS)
+                    .setInterpolator(PAGE_EXIT_INTERPOLATOR)
+                    .withLayer()
+                    .withEndAction(() -> finishPageTransition(generation, previousView, nextView))
+                    .start();
+        } else {
+            finishPageTransition(generation, previousView, nextView);
+        }
+    }
+
+    private void resetPageAnimations() {
+        resetPageAnimation(mainColumn);
+        resetPageAnimation(nowPlayingPage);
+        resetPageAnimation(settingsPage);
+    }
+
+    private void resetPageAnimation(View view) {
+        if (view == null) {
+            return;
+        }
+        view.animate().cancel();
+        view.setTranslationX(0f);
+        view.setTranslationY(0f);
+        view.setAlpha(1f);
+    }
+
+    private void finishPageTransition(long generation, View previousView, View nextView) {
+        if (generation != pageTransitionGeneration) {
+            return;
+        }
+        if (nextView != null) {
+            nextView.setTranslationX(0f);
+            nextView.setTranslationY(0f);
+        }
+        if (previousView != null && previousView != nextView) {
+            previousView.setVisibility(View.GONE);
+            previousView.setTranslationX(0f);
+            previousView.setTranslationY(0f);
+        }
+    }
+
+    private void applyPageVisibility(Page target) {
+        mainColumn.setVisibility(target == Page.LIBRARY ? View.VISIBLE : View.GONE);
+        nowPlayingPage.setVisibility(target == Page.NOW_PLAYING ? View.VISIBLE : View.GONE);
+        settingsPage.setVisibility(target == Page.SETTINGS ? View.VISIBLE : View.GONE);
+    }
+
+    private void onPageShown(Page target) {
+        if (target == Page.SETTINGS) {
+            settingsPage.onPageShown();
+        } else if (target == Page.NOW_PLAYING) {
             nowPlayingPage.refreshState();
             nowPlayingPage.updatePosition(controller.playback().getCurrentSeconds());
-        } else if (next == Page.LIBRARY) {
+        } else if (target == Page.LIBRARY) {
             libraryPage.refreshPlaybackState();
         }
+    }
+
+    private View pageView(Page target) {
+        if (target == Page.LIBRARY) {
+            return mainColumn;
+        }
+        if (target == Page.NOW_PLAYING) {
+            return nowPlayingPage;
+        }
+        return settingsPage;
+    }
+
+    private static Page thirdPage(Page first, Page second) {
+        for (Page candidate : Page.values()) {
+            if (candidate != first && candidate != second) {
+                return candidate;
+            }
+        }
+        return null;
+    }
+
+    private int pageBackground(Page target) {
+        return target == Page.NOW_PLAYING ? palette.nowPlayingBg : palette.contentBg;
+    }
+
+    private int pageWidth(View view) {
+        int width = view == null ? 0 : view.getWidth();
+        if (width <= 0) {
+            width = root.getWidth() - root.getPaddingLeft() - root.getPaddingRight();
+        }
+        if (width <= 0) {
+            width = getResources().getDisplayMetrics().widthPixels;
+        }
+        return Math.max(0, width);
+    }
+
+    private int pageHeight(View view) {
+        int height = view == null ? 0 : view.getHeight();
+        if (height <= 0) {
+            height = root.getHeight() - root.getPaddingTop() - root.getPaddingBottom();
+        }
+        if (height <= 0) {
+            height = getResources().getDisplayMetrics().heightPixels;
+        }
+        return Math.max(0, height);
     }
 
     private void openNowPlaying() {
@@ -515,6 +685,7 @@ public final class MainActivity extends Activity {
         outState.putString(STATE_LIBRARY_VIEW, libraryPage.activeView().name());
         outState.putString(STATE_LIBRARY_QUERY, libraryPage.query());
         outState.putBoolean(STATE_NOTIFICATION_ASKED, notificationPermissionAsked);
+        outState.putInt(STATE_SETTINGS_SCROLL, settingsPage.scrollY());
     }
 
     @SuppressWarnings("deprecation")
