@@ -35,6 +35,8 @@ tasks.test {
 
 tasks.processResources {
     filteringCharset = "UTF-8"
+    // 版本号也参与资源过滤，声明为任务输入，避免修改 pom.xml 后仍复用旧的过滤结果。
+    inputs.property("appVersion", version.toString())
     filesMatching("com/zllcy/music/version.properties") {
         expand("project" to mapOf("version" to project.version))
     }
