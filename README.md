@@ -51,7 +51,7 @@ ZLLCY MUSIC 是一款支持 Windows 桌面端与 Android 端的跨平台音乐�
 - **Apple 风格界面**：桌面端采用三栏布局与 Windows 原生标题栏，标题栏和窗口边框跟随浅色 / 深色主题；Android 端沿用相同的深色 / 浅色配色（与桌面端 `app.css` 对齐），适配 Android 15 边到边显示、预测性返回手势和运行时通知权限。两端均支持浅色、深色或跟随系统主题，主题和音量会自动保存。
 - **曲库视图与搜索**：提供「全部歌曲」「我喜欢的」「最近添加」「有歌词」「无歌词」视图，桌面端在侧栏切换，Android 端在顶部标签切换；支持按标题、歌手、专辑搜索（Android 端同时支持文件名），「无歌词」可用于快速找出缺少 LRC 的歌曲。
 - **定时扫描**：设置中可自定义扫描周期和单位（分钟 / 小时 / 天），修改后立即生效，填 0 可关闭；界面会显示下次扫描时间，正在扫描或设置面板打开时会跳过本次。桌面端在应用关闭期间超过该时间后，下次打开会自动扫描并刷新时间。
-- **自动更新**：桌面端启动后自动检查 GitHub Releases，设置中可下载、校验并重启完成更新，失败自动回滚，不影响用户数据；Android 端在设置中「检查更新」，打开 GitHub Releases 页面下载新 APK，不在应用内安装。
+- **自动更新**：桌面端启动后自动检查 GitHub Releases，设置中可下载、校验并重启完成更新，失败自动回滚，不影响用户数据；Android 端在设置中「检查更新」后可在应用内直接下载并拉起系统安装器完成更新（首次需允许安装未知应用），不影响用户数据。
 
 ### 打包分发
 
@@ -79,7 +79,7 @@ ZLLCY MUSIC-<版本>-windows-x64.zip
 
 ### Android 端
 
-Android 端支持 Android 8.0（API 26）及以上设备。当前可从源码构建测试签名发布版 APK（见「从源码运行 · Android 端」或「打包 Android APK」）；设置中的「检查更新」会打开 GitHub Releases 页面下载新 APK。
+Android 端支持 Android 8.0（API 26）及以上设备。当前可从源码构建测试签名发布版 APK（见「从源码运行 · Android 端」或「打包 Android APK」）；也可在设置中的「检查更新」里直接下载新 APK 并调起系统安装器，首次更新时需允许本应用安装未知应用。
 
 ## 环境要求
 
@@ -312,7 +312,7 @@ powershell -ExecutionPolicy Bypass -File package\package-android.ps1
   - `data/`：SAF 本地曲库服务、`MediaMetadataRetriever` 标签读取、OkHttp HTTP 传输（支持 WebDAV 的 PROPFIND）；
   - `playback/`：`MediaPlayer` 音频引擎、WebDAV 远程边下边播引擎、本地回环 Range 流服务、前台播放服务与媒体会话；
   - `ui/`：主题配色、资料库页、正在播放页、设置页、歌词视图、迷你播放栏等；
-  - `update/`：GitHub Releases 更新检查（仅打开发布页，不应用内安装 APK）。
+  - `update/`：GitHub Releases 更新检查、应用内 APK 下载与签名校验，以及通过只读 ContentProvider 拉起系统安装器。
 
 核心通过可注入接口隔离平台能力，桌面端与 Android 端分别提供实现：
 
@@ -377,7 +377,7 @@ android/      Android 客户端（Gradle 工程，复用 core）
     data/        SAF 本地曲库、MediaMetadataRetriever 标签读取、OkHttp HTTP 传输
     playback/    MediaPlayer 引擎、远程边下边播、本地回环流服务、前台播放服务
     ui/          主题配色、资料库页、正在播放页、设置页、歌词视图、迷你播放栏等
-    update/      GitHub Releases 更新检查
+    update/      GitHub Releases 更新检查、APK 下载校验与安装
 core/         桌面端与 Android 端共用的纯 Java 核心
   src/main/java/com/zllcy/music/
     config/      配置与数据目录布局

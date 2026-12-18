@@ -16,6 +16,7 @@ import com.zllcy.music.android.playback.MusicPlaybackService;
 import com.zllcy.music.android.ui.ToastHost;
 import com.zllcy.music.android.ui.UiUtils;
 import com.zllcy.music.android.update.AndroidUpdateChecker;
+import com.zllcy.music.android.update.AndroidUpdateDownloader;
 import com.zllcy.music.config.AppConfig;
 import com.zllcy.music.config.AppDataPaths;
 import com.zllcy.music.config.ConfigService;
@@ -66,6 +67,8 @@ public final class MusicController implements PlaybackService.Listener {
         CHECKING,
         UP_TO_DATE,
         AVAILABLE,
+        DOWNLOADING,
+        READY,
         ERROR
     }
 
@@ -129,6 +132,7 @@ public final class MusicController implements PlaybackService.Listener {
     private final FavoritesService favorites = new FavoritesService();
     private final PlaybackService playback;
     private final AndroidUpdateChecker updateChecker;
+    private final AndroidUpdateDownloader updateDownloader;
 
     private SourceType sourceType;
     private ThemePreference themePreference;
@@ -161,6 +165,8 @@ public final class MusicController implements PlaybackService.Listener {
     private String updateMessage = "尚未检查更新";
     private String updateReleaseUrl = UPDATE_RELEASES_URL;
     private AndroidUpdateChecker.Release availableRelease;
+    private int updateProgress = -1;
+    private File downloadedUpdateApk;
     private long updateGeneration;
 
     private final Runnable saveConfigTask = this::saveConfigNow;
@@ -204,6 +210,7 @@ public final class MusicController implements PlaybackService.Listener {
         this.webDavLibrary = new WebDavLibraryService(paths, httpTransport, metadataReader);
         this.audioCache = new RemoteAudioCache(paths.audioCacheDirectory());
         this.updateChecker = new AndroidUpdateChecker(httpTransport);
+        this.updateDownloader = new AndroidUpdateDownloader(this.context, httpTransport);
 
         this.favorites.setAll(config.getFavoriteLocations());
         this.playback = new PlaybackService(
@@ -1168,6 +1175,12 @@ public final class MusicController implements PlaybackService.Listener {
         if (automatic && updateState != UpdateState.IDLE) {
             return;
         }
+        if (updateState == UpdateState.DOWNLOADING) {
+            if (!automatic) {
+                showToast("正在下载更新，请稍候", ToastHost.Type.INFO);
+            }
+            return;
+        }
         if (updateState == UpdateState.CHECKING) {
             if (!automatic) {
                 showToast("正在检查更新，请稍候", ToastHost.Type.INFO);
@@ -1176,6 +1189,8 @@ public final class MusicController implements PlaybackService.Listener {
         }
         updateState = UpdateState.CHECKING;
         updateMessage = "正在检查更新…";
+        updateProgress = -1;
+        downloadedUpdateApk = null;
         notifyUpdateStateChanged();
         long generation = ++updateGeneration;
         AppExecutors.io().execute(() -> {
@@ -1190,14 +1205,23 @@ public final class MusicController implements PlaybackService.Listener {
                         availableRelease = latest;
                         updateReleaseUrl = latest.releaseUrl();
                         updateState = UpdateState.AVAILABLE;
-                        updateMessage = "发现新版本 v" + latest.version()
-                                + "，前往 GitHub Releases 下载最新 APK";
-                        showToast("发现新版本 v" + latest.version() + "，可在设置中查看",
+                        updateProgress = -1;
+                        downloadedUpdateApk = null;
+                        if (latest.hasApk()) {
+                            updateMessage = "发现新版本 v" + latest.version()
+                                    + "，可直接下载并安装";
+                        } else {
+                            updateMessage = "发现新版本 v" + latest.version()
+                                    + "，前往 GitHub Releases 下载最新 APK";
+                        }
+                        showToast("发现新版本 v" + latest.version() + "，可在设置中更新",
                                 ToastHost.Type.INFO);
                     } else {
                         availableRelease = null;
                         updateReleaseUrl = UPDATE_RELEASES_URL;
                         updateState = UpdateState.UP_TO_DATE;
+                        updateProgress = -1;
+                        downloadedUpdateApk = null;
                         String current = AppVersion.get();
                         updateMessage = "当前已是最新版本"
                                 + ("dev".equalsIgnoreCase(current) ? "" : " v" + current);
@@ -1220,10 +1244,96 @@ public final class MusicController implements PlaybackService.Listener {
                         updateMessage = "检查更新失败：" + friendlyMessage(error);
                         showToast("检查更新失败：" + friendlyMessage(error), ToastHost.Type.ERROR);
                     }
+                    updateProgress = -1;
+                    downloadedUpdateApk = null;
                     notifyUpdateStateChanged();
                 });
             }
         });
+    }
+
+    /** 在应用内下载最新 APK；下载完成后进入 READY 状态，由界面引导系统安装器。 */
+    public void downloadUpdate() {
+        if (updateState == UpdateState.CHECKING || updateState == UpdateState.DOWNLOADING) {
+            showToast("正在处理更新，请稍候", ToastHost.Type.INFO);
+            return;
+        }
+        if (updateState == UpdateState.READY) {
+            return;
+        }
+        AndroidUpdateChecker.Release release = availableRelease;
+        if (release == null) {
+            checkForUpdates(false);
+            return;
+        }
+        if (!release.hasApk()) {
+            // 发布页没有附带 APK 时回退到浏览器下载。
+            openReleasePage();
+            return;
+        }
+        long generation = ++updateGeneration;
+        updateState = UpdateState.DOWNLOADING;
+        updateProgress = 0;
+        downloadedUpdateApk = null;
+        updateMessage = "正在下载 v" + release.version() + "…";
+        notifyUpdateStateChanged();
+        AppExecutors.io().execute(() -> {
+            try {
+                File apk = updateDownloader.download(release, percent ->
+                        AppExecutors.postMain(() -> {
+                            if (generation != updateGeneration
+                                    || updateState != UpdateState.DOWNLOADING) {
+                                return;
+                            }
+                            if (percent == updateProgress) {
+                                return;
+                            }
+                            updateProgress = percent;
+                            updateMessage = "正在下载 v" + release.version() + "… " + percent + "%";
+                            notifyUpdateStateChanged();
+                        }));
+                AppExecutors.postMain(() -> {
+                    if (generation != updateGeneration) {
+                        apk.delete();
+                        return;
+                    }
+                    downloadedUpdateApk = apk;
+                    updateProgress = 100;
+                    updateState = UpdateState.READY;
+                    updateMessage = "已下载 v" + release.version() + "，点击“安装更新”完成安装";
+                    notifyUpdateStateChanged();
+                    showToast("更新包下载完成", ToastHost.Type.INFO);
+                });
+            } catch (Throwable error) {
+                Log.w(TAG, "更新包下载失败", error);
+                AppExecutors.postMain(() -> {
+                    if (generation != updateGeneration) {
+                        return;
+                    }
+                    updateState = UpdateState.AVAILABLE;
+                    updateProgress = -1;
+                    updateMessage = "下载更新失败：" + friendlyMessage(error);
+                    notifyUpdateStateChanged();
+                    showToast("下载更新失败：" + friendlyMessage(error), ToastHost.Type.ERROR);
+                });
+            }
+        });
+    }
+
+    public boolean updateHasApkAsset() {
+        return availableRelease != null && availableRelease.hasApk();
+    }
+
+    public int updateProgress() {
+        return updateProgress;
+    }
+
+    /** 返回已下载并校验完成的更新 APK；尚未就绪时返回 null。 */
+    public File downloadedUpdateFile() {
+        if (downloadedUpdateApk != null && downloadedUpdateApk.isFile()) {
+            return downloadedUpdateApk;
+        }
+        return null;
     }
 
     public void openReleasePage() {

@@ -3,6 +3,7 @@ package com.zllcy.music.android;
 import android.Manifest;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
+import android.content.ClipData;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
@@ -11,6 +12,7 @@ import android.graphics.Outline;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewOutlineProvider;
@@ -28,10 +30,12 @@ import com.zllcy.music.android.ui.NowPlayingPage;
 import com.zllcy.music.android.ui.SettingsPage;
 import com.zllcy.music.android.ui.ToastHost;
 import com.zllcy.music.android.ui.Ui;
+import com.zllcy.music.android.update.UpdateApkStore;
 import com.zllcy.music.library.ScanProgress;
 import com.zllcy.music.model.LibraryView;
 import com.zllcy.music.model.Track;
 
+import java.io.File;
 import java.util.List;
 
 /**
@@ -67,6 +71,7 @@ public final class MainActivity extends Activity {
     private Page page = Page.LIBRARY;
     private Page pageBeforeSettings = Page.LIBRARY;
     private boolean notificationPermissionAsked;
+    private boolean pendingInstallPermission;
 
     private final MusicController.Listener controllerListener = new MusicController.Listener() {
         @Override
@@ -273,7 +278,7 @@ public final class MainActivity extends Activity {
 
         // 设置页
         settingsPage = new SettingsPage(this, palette, controller,
-                this::chooseLocalFolder, this::closeSettings);
+                this::chooseLocalFolder, this::closeSettings, this::installDownloadedUpdate);
         settingsPage.setVisibility(View.GONE);
         container.addView(settingsPage, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
@@ -473,6 +478,22 @@ public final class MainActivity extends Activity {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        if (pendingInstallPermission) {
+            pendingInstallPermission = false;
+            if (getPackageManager().canRequestPackageInstalls()) {
+                File apk = controller.downloadedUpdateFile();
+                if (apk != null) {
+                    launchApkInstaller(apk);
+                }
+            } else {
+                toastHost.show("未允许安装未知应用，无法完成更新", ToastHost.Type.INFO);
+            }
+        }
+    }
+
+    @Override
     protected void onStop() {
         super.onStop();
         controller.removeListener(controllerListener);
@@ -515,6 +536,49 @@ public final class MainActivity extends Activity {
             return;
         }
         controller.setLocalFolder(uri.toString());
+    }
+
+    // ------------------------------------------------------------------
+    // 应用内更新安装
+    // ------------------------------------------------------------------
+
+    private void installDownloadedUpdate() {
+        File apk = controller.downloadedUpdateFile();
+        if (apk == null) {
+            toastHost.show("未找到更新包，请重新检查更新", ToastHost.Type.ERROR);
+            return;
+        }
+        if (!getPackageManager().canRequestPackageInstalls()) {
+            pendingInstallPermission = true;
+            try {
+                Intent intent = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:" + getPackageName()));
+                startActivity(intent);
+                toastHost.show("请允许安装未知应用，返回后将继续更新", ToastHost.Type.INFO);
+            } catch (ActivityNotFoundException error) {
+                pendingInstallPermission = false;
+                toastHost.show("无法打开安装权限设置", ToastHost.Type.ERROR);
+            }
+            return;
+        }
+        launchApkInstaller(apk);
+    }
+
+    private void launchApkInstaller(File apk) {
+        if (apk == null || !apk.isFile()) {
+            toastHost.show("未找到更新包，请重新检查更新", ToastHost.Type.ERROR);
+            return;
+        }
+        Uri apkUri = UpdateApkStore.contentUri(this);
+        Intent intent = new Intent(Intent.ACTION_VIEW);
+        intent.setDataAndType(apkUri, UpdateApkStore.APK_MIME_TYPE);
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        intent.setClipData(ClipData.newRawUri("apk", apkUri));
+        try {
+            startActivity(intent);
+        } catch (ActivityNotFoundException error) {
+            toastHost.show("无法启动系统安装程序", ToastHost.Type.ERROR);
+        }
     }
 
     // ------------------------------------------------------------------

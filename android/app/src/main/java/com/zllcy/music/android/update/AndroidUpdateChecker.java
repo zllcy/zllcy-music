@@ -14,12 +14,13 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 
 /**
- * Android 端更新检查：读取 GitHub 最新正式 Release，与当前版本比较。
- * 不下载或安装 APK，只把发布页地址交给界面，由用户在浏览器中下载。
+ * Android 端更新检查：读取 GitHub 最新正式 Release，与当前版本比较，
+ * 并从中挑选适用于 Android 的 APK 下载地址。
  */
 public final class AndroidUpdateChecker {
 
@@ -36,7 +37,12 @@ public final class AndroidUpdateChecker {
         this.transport = transport;
     }
 
-    public record Release(String version, String tagName, String releaseUrl, String notes) {
+    public record Release(String version, String tagName, String releaseUrl, String notes,
+                          String apkUrl, String apkName, long apkSize) {
+        /** 发布页是否附带可直接下载的 Android APK。 */
+        public boolean hasApk() {
+            return !TextUtils.isBlank(apkUrl);
+        }
     }
 
     /** 检查是否有比当前版本更新的正式版。 */
@@ -93,11 +99,51 @@ public final class AndroidUpdateChecker {
                 releaseUrl = RELEASES_PAGE_URL;
             }
             String notes = root.path("body").asText("");
-            Release latest = new Release(version, tagName, releaseUrl, notes);
+            ApkAsset apk = selectApkAsset(root.path("assets"));
+            Release latest = new Release(version, tagName, releaseUrl, notes,
+                    apk.url(), apk.name(), apk.size());
             return compareVersions(version, AppVersion.get()) > 0
                     ? Optional.of(latest)
                     : Optional.empty();
         }
+    }
+
+    private record ApkAsset(String url, String name, long size) {
+        static final ApkAsset NONE = new ApkAsset("", "", 0L);
+    }
+
+    /** 从 Release 附件中选择 Android APK，优先 universal 构建。 */
+    private static ApkAsset selectApkAsset(JsonNode assets) {
+        if (assets == null || !assets.isArray()) {
+            return ApkAsset.NONE;
+        }
+        ApkAsset best = ApkAsset.NONE;
+        int bestScore = -1;
+        for (JsonNode asset : assets) {
+            String name = TextUtils.strip(asset.path("name").asText(""));
+            String url = TextUtils.strip(asset.path("browser_download_url").asText(""));
+            if (name.isEmpty() || url.isEmpty()) {
+                continue;
+            }
+            String lower = name.toLowerCase(Locale.ROOT);
+            if (!lower.endsWith(".apk")) {
+                continue;
+            }
+            int score = 0;
+            if (lower.contains("android")) {
+                score += 2;
+            }
+            if (lower.contains("universal")) {
+                score += 1;
+            }
+            if (score <= bestScore) {
+                continue;
+            }
+            long size = Math.max(0L, asset.path("size").asLong(0L));
+            best = new ApkAsset(url, name, size);
+            bestScore = score;
+        }
+        return best;
     }
 
     private static byte[] readBody(InputStream input) throws IOException {

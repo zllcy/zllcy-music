@@ -7,6 +7,16 @@ val appVersion = Regex("<version>([^<]+)</version>")
     ?.groupValues
     ?.get(1) ?: "dev"
 
+// 由版本号推导递增的 versionCode（如 2.0.0 -> 20000），保证应用内更新时版本号递增。
+val appVersionCode = Regex("(\\d+)\\.(\\d+)(?:\\.(\\d+))?")
+    .find(appVersion)
+    ?.let { match ->
+        val major = match.groupValues[1].toIntOrNull() ?: 0
+        val minor = match.groupValues[2].toIntOrNull() ?: 0
+        val patch = match.groupValues.getOrNull(3)?.toIntOrNull() ?: 0
+        maxOf(1, major * 10000 + minor * 100 + patch)
+    } ?: 1
+
 android {
     namespace = "com.zllcy.music.android"
     compileSdk = 35
@@ -15,7 +25,7 @@ android {
         applicationId = "com.zllcy.music"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
+        versionCode = appVersionCode
         versionName = appVersion
     }
 

@@ -45,6 +45,7 @@ public final class SettingsPage extends LinearLayout {
     private final MusicController controller;
     private final Runnable onChooseFolder;
     private final Runnable onClose;
+    private final Runnable onInstallUpdate;
     private final Handler handler = new Handler(Looper.getMainLooper());
 
     private final ScrollView bodyScroll;
@@ -115,13 +116,14 @@ public final class SettingsPage extends LinearLayout {
     private boolean tickerRunning;
 
     public SettingsPage(Context context, ThemePalette palette, MusicController controller,
-                        Runnable onChooseFolder, Runnable onClose) {
+                        Runnable onChooseFolder, Runnable onClose, Runnable onInstallUpdate) {
         super(context);
         this.context = context;
         this.palette = palette;
         this.controller = controller;
         this.onChooseFolder = onChooseFolder;
         this.onClose = onClose;
+        this.onInstallUpdate = onInstallUpdate;
         setOrientation(VERTICAL);
         setBackgroundColor(palette.contentBg);
 
@@ -431,7 +433,7 @@ public final class SettingsPage extends LinearLayout {
 
         // ============ 自动更新 ============
         LinearLayout updateSection = createSection("自动更新",
-                "启动后自动检查 GitHub Releases，可前往发布页下载最新 APK，用户数据不受影响。");
+                "启动后自动检查 GitHub Releases，发现新版本后可直接在应用内下载并安装，用户数据不受影响。");
         TextView currentVersion = Ui.text(context,
                 "当前版本 · v" + AppVersion.get(), 12f, palette.textSecondary);
         addToSection(updateSection, currentVersion, 10);
@@ -442,8 +444,15 @@ public final class SettingsPage extends LinearLayout {
         checkUpdateButton = compactButton(Ui.secondaryButton(context, "检查更新", palette));
         checkUpdateButton.setOnClickListener(v -> controller.checkForUpdates(false));
         updateActions.addView(checkUpdateButton);
-        downloadUpdateButton = compactButton(Ui.primaryButton(context, "前往下载", palette));
-        downloadUpdateButton.setOnClickListener(v -> controller.openReleasePage());
+        downloadUpdateButton = compactButton(Ui.primaryButton(context, "立即更新", palette));
+        downloadUpdateButton.setOnClickListener(v -> {
+            MusicController.UpdateState state = controller.updateState();
+            if (state == MusicController.UpdateState.AVAILABLE) {
+                controller.downloadUpdate();
+            } else if (state == MusicController.UpdateState.READY && onInstallUpdate != null) {
+                onInstallUpdate.run();
+            }
+        });
         downloadUpdateButton.setVisibility(GONE);
         LinearLayout.LayoutParams downloadParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -893,14 +902,30 @@ public final class SettingsPage extends LinearLayout {
         updateStatusLabel.setText(message == null ? "" : message);
         if (state == MusicController.UpdateState.ERROR) {
             updateStatusLabel.setTextColor(palette.danger);
-        } else if (state == MusicController.UpdateState.AVAILABLE) {
+        } else if (state == MusicController.UpdateState.AVAILABLE
+                || state == MusicController.UpdateState.DOWNLOADING
+                || state == MusicController.UpdateState.READY) {
             updateStatusLabel.setTextColor(palette.accentText);
         } else {
             updateStatusLabel.setTextColor(palette.textSecondary);
         }
-        Ui.setButtonEnabled(checkUpdateButton, state != MusicController.UpdateState.CHECKING);
-        downloadUpdateButton.setVisibility(
-                state == MusicController.UpdateState.AVAILABLE ? VISIBLE : GONE);
+        Ui.setButtonEnabled(checkUpdateButton, state != MusicController.UpdateState.CHECKING
+                && state != MusicController.UpdateState.DOWNLOADING);
+        boolean showAction = state == MusicController.UpdateState.AVAILABLE
+                || state == MusicController.UpdateState.DOWNLOADING
+                || state == MusicController.UpdateState.READY;
+        downloadUpdateButton.setVisibility(showAction ? VISIBLE : GONE);
+        if (state == MusicController.UpdateState.AVAILABLE) {
+            downloadUpdateButton.setText(controller.updateHasApkAsset() ? "立即更新" : "前往下载");
+            Ui.setButtonEnabled(downloadUpdateButton, true);
+        } else if (state == MusicController.UpdateState.DOWNLOADING) {
+            int progress = controller.updateProgress();
+            downloadUpdateButton.setText(progress >= 0 ? "下载中 " + progress + "%" : "下载中…");
+            Ui.setButtonEnabled(downloadUpdateButton, false);
+        } else if (state == MusicController.UpdateState.READY) {
+            downloadUpdateButton.setText("安装更新");
+            Ui.setButtonEnabled(downloadUpdateButton, true);
+        }
     }
 
     public void refreshNextScan() {
