@@ -140,6 +140,7 @@ function Resolve-Jdk {
     Fail '未找到 JDK 17 或更高版本。请安装 JDK 21，或通过 -JdkPath 指定 JDK 目录。'
 }
 
+Write-Step '检查 Android 构建环境…'
 if (-not (Test-Path -LiteralPath $gradlew)) {
     Fail "未找到 Gradle Wrapper：$gradlew"
 }
@@ -156,24 +157,26 @@ if (-not $version) {
 $jdk = Resolve-Jdk -Preferred $JdkPath
 Write-Step "使用 JDK：$jdk"
 Write-Step "构建 $appName $version（Android 版本）"
+Write-Step '执行 Gradle 构建（:app:assembleRelease），首次构建可能需要较长时间…'
 
+$buildTimer = [System.Diagnostics.Stopwatch]::StartNew()
 $previousJavaHome = $env:JAVA_HOME
 try {
     $env:JAVA_HOME = $jdk
-    Push-Location $androidDir
-    try {
-        & $gradlew ':app:assembleRelease' '--console=plain'
-        if ($LASTEXITCODE -ne 0) {
-            Fail "Gradle 构建失败（退出码 $LASTEXITCODE）。"
-        }
-    }
-    finally {
-        Pop-Location
+    # 通过 Start-Process 直接继承控制台输出，构建过程可实时看到 Gradle 的任务日志。
+    $gradleProcess = Start-Process -FilePath $gradlew `
+        -ArgumentList ':app:assembleRelease', '--console=plain' `
+        -WorkingDirectory $androidDir -NoNewWindow -PassThru -Wait
+    if ($gradleProcess.ExitCode -ne 0) {
+        Fail "Gradle 构建失败（退出码 $($gradleProcess.ExitCode)）。"
     }
 }
 finally {
     $env:JAVA_HOME = $previousJavaHome
 }
+$buildTimer.Stop()
+Write-Step ("Gradle 构建完成，耗时 {0:N1} 秒" -f $buildTimer.Elapsed.TotalSeconds)
+Write-Step '检查并复制 APK 到 dist 目录…'
 
 $apkPath = Join-Path $androidDir 'app\build\outputs\apk\release\app-release.apk'
 if (-not (Test-Path -LiteralPath $apkPath)) {
