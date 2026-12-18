@@ -4,7 +4,7 @@
 
 .DESCRIPTION
     使用 Android 端的 Gradle Wrapper 构建发布版 APK（测试签名），并复制到：
-      dist\ZLLCY MUSIC-<版本>-android-universal.apk
+      dist\ZLLCY-MUSIC-<版本>-android-universal.apk
     发布版为非调试构建，使用仓库内的测试签名密钥（android\zllcy-test.jks）签名，
     可直接安装到手机或模拟器。
     当前 Android 端为纯 Java 实现，不包含原生库，单个 APK 支持所有 CPU 架构，
@@ -37,6 +37,7 @@ trap {
 
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $appName = 'ZLLCY MUSIC'
+$filePrefix = 'ZLLCY-MUSIC'
 $androidDir = Join-Path $root 'android'
 $distDir = Join-Path $root 'dist'
 $gradlew = Join-Path $androidDir 'gradlew.bat'
@@ -185,7 +186,7 @@ if (-not (Test-Path -LiteralPath $apkPath)) {
 
 New-Item -ItemType Directory -Force -Path $distDir | Out-Null
 $arch = 'universal'
-$outPath = Join-Path $distDir "$appName-$version-android-$arch.apk"
+$outPath = Join-Path $distDir "$filePrefix-$version-android-$arch.apk"
 if (Test-Path -LiteralPath $outPath) {
     Remove-Item -LiteralPath $outPath -Force
 }

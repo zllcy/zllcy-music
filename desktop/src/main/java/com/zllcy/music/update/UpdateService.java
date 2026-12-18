@@ -126,20 +126,12 @@ public final class UpdateService {
         if (version.isBlank()) {
             throw new IOException("更新信息缺少版本号");
         }
-        String expectedAsset = ("ZLLCY MUSIC-" + version + "-windows-x64.zip")
-                .toLowerCase(Locale.ROOT);
-        // 兼容旧版本发布包命名（ZLLCY-MUSIC-...），方便升级过渡。
-        String legacyAsset = ("ZLLCY-MUSIC-" + version + "-windows-x64.zip")
-                .toLowerCase(Locale.ROOT);
         JsonNode asset = null;
         for (JsonNode candidate : root.path("assets")) {
             String name = candidate.path("name").asText("").strip();
-            if (name.toLowerCase(Locale.ROOT).equals(expectedAsset)) {
+            if (isWindowsPortableAsset(name, version)) {
                 asset = candidate;
                 break;
-            }
-            if (asset == null && name.toLowerCase(Locale.ROOT).equals(legacyAsset)) {
-                asset = candidate;
             }
         }
         if (asset == null) {
@@ -185,7 +177,7 @@ public final class UpdateService {
 
         Path updatesDir = AppPaths.updatesDirectory();
         Files.createDirectories(updatesDir);
-        String fileName = "ZLLCY MUSIC-" + safeVersion(info.version()) + "-windows-x64.zip";
+        String fileName = "ZLLCY-MUSIC-" + safeVersion(info.version()) + "-windows-x64.zip";
         Path target = updatesDir.resolve(fileName);
         Path part = updatesDir.resolve(fileName + ".part");
         Files.deleteIfExists(part);
@@ -558,6 +550,24 @@ public final class UpdateService {
             Path appDirectory,
             Path zipFile
     ) {
+    }
+
+    /**
+     * 判断附件是否为当前版本的 Windows 便携包。
+     * 兼容当前的 ZLLCY-MUSIC-... 命名，以及旧版的 ZLLCY MUSIC-...（GitHub 上传后可能变为 ZLLCY.MUSIC-...）。
+     */
+    static boolean isWindowsPortableAsset(String assetName, String version) {
+        if (assetName == null || version == null) {
+            return false;
+        }
+        String lowerName = assetName.strip().toLowerCase(Locale.ROOT);
+        String suffix = ("-" + version.strip() + "-windows-x64.zip").toLowerCase(Locale.ROOT);
+        if (!lowerName.endsWith(suffix)) {
+            return false;
+        }
+        String prefix = lowerName.substring(0, lowerName.length() - suffix.length());
+        String compact = prefix.replaceAll("[\\s._-]+", "");
+        return "zllcymusic".equals(compact);
     }
 
     static String normalizeVersion(String value) {

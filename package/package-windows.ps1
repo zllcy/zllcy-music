@@ -5,7 +5,7 @@
 .DESCRIPTION
     使用 Maven 构建项目，再通过 JDK 21 自带的 jpackage 生成：
       - 免安装便携版：dist\ZLLCY MUSIC\ZLLCY MUSIC.exe（自带 Java 运行时）
-      - 便携版压缩包：dist\ZLLCY MUSIC-<版本>-windows-x64.zip
+      - 便携版压缩包：dist\ZLLCY-MUSIC-<版本>-windows-x64.zip
     指定 -Installer 时，还会生成 EXE 安装包（需要 WiX Toolset v3）。
 
 .PARAMETER Installer
@@ -50,6 +50,7 @@ trap {
 
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $appName = 'ZLLCY MUSIC'
+$filePrefix = 'ZLLCY-MUSIC'
 $vendor = 'zllcy'
 $distDir = Join-Path $root 'dist'
 $stageDir = Join-Path $root 'target\package'
@@ -383,7 +384,7 @@ if (-not (Test-Path -LiteralPath $exePath)) {
 
 if (-not $NoZip) {
     Write-Step '压缩便携版'
-    $zipPath = Join-Path $distDir "ZLLCY MUSIC-$version-windows-x64.zip"
+    $zipPath = Join-Path $distDir "$filePrefix-$version-windows-x64.zip"
     if (Test-Path -LiteralPath $zipPath) {
         Remove-Item -LiteralPath $zipPath -Force
     }
@@ -415,10 +416,15 @@ if ($Installer) {
     Write-Step '生成 EXE 安装包'
     Invoke-Native -FilePath $jpackage -Arguments $installerArgs
 
-    $installerPath = Join-Path $installerDir "$appName-$version.exe"
-    if (-not (Test-Path -LiteralPath $installerPath)) {
-        Fail "安装包生成结束但未找到文件：$installerPath"
+    $generatedInstaller = Join-Path $installerDir "$appName-$version.exe"
+    if (-not (Test-Path -LiteralPath $generatedInstaller)) {
+        Fail "安装包生成结束但未找到文件：$generatedInstaller"
     }
+    $installerPath = Join-Path $installerDir "$filePrefix-$version.exe"
+    if (Test-Path -LiteralPath $installerPath) {
+        Remove-Item -LiteralPath $installerPath -Force
+    }
+    Rename-Item -LiteralPath $generatedInstaller -NewName (Split-Path -Leaf $installerPath)
 }
 
 # ---------- 输出 ----------

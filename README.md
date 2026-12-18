@@ -56,7 +56,7 @@ ZLLCY MUSIC 是一款支持 Windows 桌面端与 Android 端的跨平台音乐�
 ### 打包分发
 
 - **Windows 便携包**：提供 jpackage 打包脚本，一条命令生成内置 Java 运行时的免安装 exe、ZIP 和可选安装包。
-- **Android 测试签名 APK**：提供 `package\package-android.cmd` 打包脚本，生成 `dist\ZLLCY MUSIC-<版本>-android-universal.apk`（发布版非调试，使用仓库内自建测试签名，可直接安装）；也可用 Gradle 的 `:app:assembleRelease` / `:app:installRelease` 构建，版本号从根目录 `pom.xml` 同步。
+- **Android 测试签名 APK**：提供 `package\package-android.cmd` 打包脚本，生成 `dist\ZLLCY-MUSIC-<版本>-android-universal.apk`（发布版非调试，使用仓库内自建测试签名，可直接安装）；也可用 Gradle 的 `:app:assembleRelease` / `:app:installRelease` 构建，版本号从根目录 `pom.xml` 同步。
 
 ## 下载安装
 
@@ -64,12 +64,12 @@ ZLLCY MUSIC 是一款支持 Windows 桌面端与 Android 端的跨平台音乐�
 
 | 平台 | 系统要求 | 下载文件 |
 | --- | --- | --- |
-| Windows | Windows 10 / 11 x64 | `ZLLCY MUSIC-<版本>-windows-x64.zip` |
-| Android | Android 8.0（API 26）及以上 | `ZLLCY MUSIC-<版本>-android-universal.apk` |
+| Windows | Windows 10 / 11 x64 | `ZLLCY-MUSIC-<版本>-windows-x64.zip` |
+| Android | Android 8.0（API 26）及以上 | `ZLLCY-MUSIC-<版本>-android-universal.apk` |
 
 ### Windows 桌面端
 
-1. 下载 `ZLLCY MUSIC-<版本>-windows-x64.zip` 并解压到任意目录；
+1. 下载 `ZLLCY-MUSIC-<版本>-windows-x64.zip` 并解压到任意目录；
 2. 双击解压目录中的 `ZLLCY MUSIC.exe` 启动，压缩包已自带 Java 运行时，无需安装 JDK、JavaFX 或其他依赖；
 3. 如需桌面入口，可右键 `ZLLCY MUSIC.exe` 创建快捷方式并放到桌面；
 4. 升级方式：在应用「设置 → 自动更新」中下载并重启更新，也可以下载新版压缩包手动替换；配置、收藏和缓存保存在 `%USERPROFILE%\.zllcy-music`，不会丢失。
@@ -80,7 +80,7 @@ ZLLCY MUSIC 是一款支持 Windows 桌面端与 Android 端的跨平台音乐�
 
 ### Android 端
 
-1. 下载 `ZLLCY MUSIC-<版本>-android-universal.apk`，传到手机后点击安装；也可以通过 `adb install "ZLLCY MUSIC-<版本>-android-universal.apk"` 安装；
+1. 下载 `ZLLCY-MUSIC-<版本>-android-universal.apk`，传到手机后点击安装；也可以通过 `adb install "ZLLCY-MUSIC-<版本>-android-universal.apk"` 安装；
 2. 首次安装时需在系统提示中允许当前应用（浏览器或文件管理器）「安装未知应用」；
 3. 安装完成后打开应用，按下方「使用」章节的 Android 端说明配置本地文件夹或 WebDAV 曲库；
 4. 升级方式：在应用「设置 → 自动更新 → 检查更新」中直接下载新版本并拉起系统安装器，或手动安装新版 APK；配置、收藏和缓存保存在应用私有目录，不会丢失。
@@ -266,7 +266,7 @@ powershell -ExecutionPolicy Bypass -File package\package-windows.ps1
 默认产物：
 
 - `dist\ZLLCY MUSIC\ZLLCY MUSIC.exe`：自带 Java 运行时的免安装版本，可整体复制到其他电脑运行；
-- `dist\ZLLCY MUSIC-<版本>-windows-x64.zip`：上述目录的压缩包。
+- `dist\ZLLCY-MUSIC-<版本>-windows-x64.zip`：上述目录的压缩包。
 
 生成 EXE 安装包（需要安装 [WiX Toolset v3](https://github.com/wixtoolset/wix3/releases)，并把它的 `bin` 目录加入 `PATH`）：
 
@@ -298,7 +298,7 @@ powershell -ExecutionPolicy Bypass -File package\package-android.ps1
 
 默认产物：
 
-- `dist\ZLLCY MUSIC-<版本>-android-universal.apk`：使用仓库内自建测试签名的发布版 APK（非调试），可直接安装到 Android 8.0 及以上设备。注意：签名与早期调试版不同，若手机已安装早期调试版，需先卸载（或用 `adb uninstall -k com.zllcy.music` 保留数据）再安装。当前 Android 端为纯 Java 实现，不包含原生库，单个 APK 支持所有 CPU 架构，因此架构标识为 `universal`。
+- `dist\ZLLCY-MUSIC-<版本>-android-universal.apk`：使用仓库内自建测试签名的发布版 APK（非调试），可直接安装到 Android 8.0 及以上设备。注意：签名与早期调试版不同，若手机已安装早期调试版，需先卸载（或用 `adb uninstall -k com.zllcy.music` 保留数据）再安装。当前 Android 端为纯 Java 实现，不包含原生库，单个 APK 支持所有 CPU 架构，因此架构标识为 `universal`。
 
 其他参数：
 
@@ -306,7 +306,7 @@ powershell -ExecutionPolicy Bypass -File package\package-android.ps1
 | --- | --- |
 | `-JdkPath <目录>` | 指定 JDK 17+ 根目录 |
 
-可使用 `adb install -r "dist\ZLLCY MUSIC-<版本>-android-universal.apk"` 安装，或把 APK 传到手机后点击安装（首次需允许安装未知来源应用）。
+可使用 `adb install -r "dist\ZLLCY-MUSIC-<版本>-android-universal.apk"` 安装，或把 APK 传到手机后点击安装（首次需允许安装未知来源应用）。
 
 ## 架构与后续扩展
 
